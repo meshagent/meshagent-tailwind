@@ -468,6 +468,7 @@ function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactEleme
     }
     return (
         <div
+            data-chat-bubble={mine ? "user" : "assistant"}
             className={cn(
                 "w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
                 mine ? "bg-secondary/85 text-foreground" : "bg-muted/70 text-foreground",
@@ -917,6 +918,7 @@ function ThreadMessageView({
     chatFeedWidgetsByName,
     onSendMessage,
     forceHideHeader = false,
+    userDisplayName,
 }: {
     room?: RoomClient;
     message: ChatThreadItem;
@@ -926,6 +928,7 @@ function ThreadMessageView({
     chatFeedWidgetsByName: ReadonlyMap<string, ChatFeedWidget>;
     onSendMessage?: (message: string) => void;
     forceHideHeader?: boolean;
+    userDisplayName?: string;
 }): ReactElement | null {
     if (message.kind === "error") {
         return <div className="px-6 py-1 text-center text-sm text-destructive">{message.text}</div>;
@@ -986,9 +989,13 @@ function ThreadMessageView({
     }
 
     const mine = message.role === "user";
-    const authorName = message.authorName ?? (mine ? localParticipantName : displayParticipantName(agentName));
+    const authorName = mine
+        ? (userDisplayName ?? message.authorName ?? localParticipantName)
+        : (message.authorName ?? displayParticipantName(agentName));
     const previousAuthor =
-        previous?.authorName ?? (previous?.role === "user" ? localParticipantName : displayParticipantName(agentName));
+        previous?.role === "user"
+            ? (userDisplayName ?? previous.authorName ?? localParticipantName)
+            : (previous?.authorName ?? displayParticipantName(agentName));
     const shouldShowHeader = !forceHideHeader && (previous?.kind !== "message" || previousAuthor !== authorName);
 
     return (
@@ -1003,7 +1010,10 @@ function ThreadMessageView({
                             )}
                         >
                             {authorName.trim() !== "" ? (
-                                <span className="font-semibold text-foreground">
+                                <span
+                                    data-chat-author={mine ? "user" : "assistant"}
+                                    className="font-semibold text-foreground"
+                                >
                                     {displayParticipantName(authorName)}
                                 </span>
                             ) : null}
@@ -1179,9 +1189,13 @@ function processClientToolRequests({
 
         replayingClientToolSessions.delete(session);
         const completedRequestIds = new Set(
-            buildChatThreadTimeline(session.messages).items
-                .filter((item) => item.kind === "tool_call" && item.toolkit === "client" &&
-                    (item.state === "completed" || item.state === "failed"))
+            buildChatThreadTimeline(session.messages)
+                .items.filter(
+                    (item) =>
+                        item.kind === "tool_call" &&
+                        item.toolkit === "client" &&
+                        (item.state === "completed" || item.state === "failed"),
+                )
                 .map((item) => item.clientToolRequestId ?? item.id),
         );
 
@@ -1582,7 +1596,9 @@ export function AgentThreadProvider({
                 const override =
                     session == null
                         ? undefined
-                        : clientToolCallOverrides.get(clientToolCallKey(session.threadPath, item.clientToolRequestId ?? item.id));
+                        : clientToolCallOverrides.get(
+                              clientToolCallKey(session.threadPath, item.clientToolRequestId ?? item.id),
+                          );
 
                 if (
                     override == null ||
@@ -1860,6 +1876,8 @@ export function useAgentThreadStatus() {
 }
 
 export interface AgentThreadFeedProps {
+    /** Presentation-only label for user messages; does not change participant identity. */
+    userDisplayName?: string;
     /** Show the built-in progress overlay and reserve its bottom spacing. Defaults to true. */
     showStatusIndicator?: boolean;
     /** Renders application-owned content after a visible feed item without sending it to the agent. */
@@ -1872,6 +1890,7 @@ export function AgentThreadFeed({
     renderAfterItem,
     renderUnanchored,
     showStatusIndicator = true,
+    userDisplayName,
 }: AgentThreadFeedProps = {}): ReactElement {
     const {
         room,
@@ -1937,6 +1956,7 @@ export function AgentThreadFeed({
                                     <ThreadMessageView
                                         room={room}
                                         message={item}
+                                        userDisplayName={userDisplayName}
                                         previous={previousItemById.get(item.id) ?? null}
                                         localParticipantName={localParticipantName}
                                         agentName={agentName}
