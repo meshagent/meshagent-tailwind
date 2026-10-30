@@ -1962,7 +1962,7 @@ export function AgentThreadFeed({
                             return (
                                 <div
                                     className={cn(
-                                        "mx-auto w-full max-w-[912px] px-1 py-3",
+                                        "chat-scroll__message-content mx-auto w-full max-w-[912px] px-1 py-3",
                                         item.id === firstRenderedItemId ? "pt-6" : null,
                                         item.id === lastRenderedItemId
                                             ? showStatusIndicator && statusText

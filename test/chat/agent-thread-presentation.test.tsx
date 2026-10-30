@@ -111,6 +111,13 @@ describe("AgentThreadFeed presentation", () => {
         ).toBe("Assistant answer");
         expect(view.container.querySelectorAll(".chat-message__author--user")).toHaveLength(expected.length);
         expect(view.container.querySelector(".chat-message__author--assistant")?.textContent).toBe("Helpful agent");
+        expect(
+            view.container.querySelectorAll(".chat-scroll__message--own > .chat-scroll__message-content"),
+        ).toHaveLength(3);
+        expect(
+            view.container.querySelector(".chat-scroll__message--other > .chat-scroll__message-content")
+                ?.textContent,
+        ).toContain("Assistant answer");
         expect(messages[0].senderName).toBe("Saved user");
     });
 

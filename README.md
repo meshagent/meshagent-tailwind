@@ -193,6 +193,7 @@ Tailwind utilities and DOM nesting are implementation details. Existing
 
 | Element | Classes |
 | --- | --- |
+| AgentThreadFeed item content (immediate child of `chat-scroll__message`) | `chat-scroll__message-content` |
 | Ordinary message container | `chat-message`, `chat-message--user` or `chat-message--assistant` |
 | Text alignment/content container | `chat-message__content` |
 | Author label (when present) | `chat-message__author`, `chat-message__author--user` or `chat-message__author--assistant` |
