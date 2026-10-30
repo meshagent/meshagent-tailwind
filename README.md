@@ -182,3 +182,63 @@ Set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use an existing Chromium installation.
 Widget resize corrections wait for 100 ms without height changes, with a 300 ms
 maximum wait during continuous resizing. The feed preserves the visible message
 or continues following the bottom; manual scrolling updates that choice.
+
+
+## Public chat styling hooks
+
+Plugins can style library-rendered chat elements with ordinary CSS using the
+following stable BEM classes. These names are a public compatibility contract;
+Tailwind utilities and DOM nesting are implementation details. Existing
+`data-chat-bubble`, `data-chat-author`, and `chat-scroll` classes remain available.
+
+| Element | Classes |
+| --- | --- |
+| Ordinary message container | `chat-message`, `chat-message--user` or `chat-message--assistant` |
+| Text alignment/content container | `chat-message__content` |
+| Author label (when present) | `chat-message__author`, `chat-message__author--user` or `chat-message__author--assistant` |
+| Text bubble | `chat-message__bubble`, `chat-message__bubble--user` or `chat-message__bubble--assistant` |
+| Markdown surface | `chat-message__markdown` (on the existing bubble or reasoning container) |
+| Reasoning | `chat-message__reasoning` |
+| Message attachment collection | `chat-message__attachments` |
+| Composer | `chat-composer` |
+| Input row | `chat-composer__input-row` |
+| Textarea | `chat-composer__input` |
+| Default send/stop/cancelling button | `chat-composer__action` |
+
+Role modifiers follow the existing user/assistant presentation classification.
+Empty text, suppressed author labels, and absent attachments do not create extra
+elements. Reasoning, events, errors, and tool widgets are not ordinary message
+containers. Custom renderers own their markup and may opt into these classes;
+the library guarantees hooks only on its own rendered elements.
+
+```css
+/* Scope overrides to an individual assistant when sharing a document. */
+.support-chat .chat-message__bubble--user {
+  background: #123456;
+  color: white;
+  padding: 12px 20px;
+  margin-block: 8px;
+  font-family: Georgia, serif;
+  line-height: 1.6;
+}
+
+.support-chat .chat-composer__input {
+  padding: 10px 14px;
+  font-family: inherit;
+  font-size: 16px;
+}
+```
+
+No Tailwind compilation is needed for ordinary plugin CSS. The supplied built
+stylesheet places Tailwind utilities in cascade layers, so normal unlayered
+plugin rules override those layered defaults. BEM classes have the same
+specificity as other classes; they do not intrinsically override utilities.
+Applications that rebuild or flatten CSS must preserve layers or manage their
+own specificity and source order. Inline runtime measurements (such as textarea
+height) remain controlled by the component. Do not override virtualizer spacer,
+positioning, or measurement styles.
+
+For a Shadow DOM integration, load plugin CSS inside the same shadow root as the
+chat and place the scope class on an ancestor inside that root. Host-page CSS
+cannot style these elements across the shadow boundary. Existing React
+class-name props continue to work alongside the public hooks.

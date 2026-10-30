@@ -857,17 +857,28 @@ export class AgentUsageSnapshot {
   }
 
   public static fromMessage(message: AgentMessage): AgentUsageSnapshot | null {
-    return isTypedMessage<UsageUpdatedMessage>(message, AgentUsageUpdated)
-      ? AgentUsageSnapshot.fromPayload(message.toJson() as Record<string, unknown>)
-      : null;
+    if (isTypedMessage<UsageUpdatedMessage>(message, AgentUsageUpdated)) {
+      return AgentUsageSnapshot.fromPayload(message.toJson() as Record<string, unknown>);
+    }
+
+    return null;
   }
 
   public static fromPayload(payload: Record<string, unknown>): AgentUsageSnapshot | null {
-    if (payload.type !== "meshagent.agent.usage.updated" || typeof payload.thread_id !== "string" || payload.thread_id.trim() === "") return null;
-    if (payload.context_window == null || typeof payload.context_window !== "object") return null;
+    if (payload.type !== "meshagent.agent.usage.updated" || typeof payload.thread_id !== "string" || payload.thread_id.trim() === "") {
+      return null;
+    }
+
+    if (payload.context_window == null || typeof payload.context_window !== "object") {
+      return null;
+    }
+
     const context = payload.context_window as Record<string, unknown>;
     const usedTokens = integerNumber(context.used_tokens);
-    if (usedTokens == null) return null;
+    if (usedTokens == null) {
+      return null;
+    }
+
     const rawUsage = payload.usage != null && typeof payload.usage === "object" ? payload.usage as Record<string, unknown> : {};
     return new AgentUsageSnapshot({
       threadPath: payload.thread_id.trim(),

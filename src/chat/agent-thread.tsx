@@ -20,9 +20,14 @@ import type {
     ChatThreadSession,
     ClientToolkitDescription,
 } from "@meshagent/meshagent-agents";
+
 import { buildChatThreadTimeline, buildMergedChatThreadTimeline } from "./chat-thread-timeline.js";
 import type { AgentUsageSnapshot, ChatThreadItem } from "./chat-thread-timeline.js";
-export { AgentUsageSnapshot, shouldReplaceAgentUsageSnapshot } from "./chat-thread-timeline.js";
+
+export {
+    AgentUsageSnapshot,
+    shouldReplaceAgentUsageSnapshot,
+} from "./chat-thread-timeline.js";
 export type { ChatThreadItem } from "./chat-thread-timeline.js";
 
 import { ChevronDown, ChevronRight, Download, FileText, ImageOff, Terminal } from "lucide-react";
@@ -470,8 +475,10 @@ function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactEleme
         <div
             data-chat-bubble={mine ? "user" : "assistant"}
             className={cn(
-                "w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
-                mine ? "bg-secondary/85 text-foreground" : "bg-muted/70 text-foreground",
+                "chat-message__bubble chat-message__markdown w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
+                mine
+                    ? "chat-message__bubble--user bg-secondary/85 text-foreground"
+                    : "chat-message__bubble--assistant bg-muted/70 text-foreground",
             )}
         >
             <MarkdownBlock text={text} />
@@ -490,7 +497,12 @@ export function ReasoningTrace({ text, className }: ReasoningTraceProps): ReactE
     }
 
     return (
-        <div className={cn("mr-[50px] ml-1.5 px-4 py-1 text-sm leading-6 text-muted-foreground", className)}>
+        <div
+            className={cn(
+                "chat-message__reasoning chat-message__markdown mr-[50px] ml-1.5 px-4 py-1 text-sm leading-6 text-muted-foreground",
+                className,
+            )}
+        >
             <MarkdownBlock text={text} />
         </div>
     );
@@ -999,7 +1011,9 @@ function ThreadMessageView({
     const shouldShowHeader = !forceHideHeader && (previous?.kind !== "message" || previousAuthor !== authorName);
 
     return (
-        <div className="flex flex-col gap-2">
+        <div
+            className={cn("chat-message flex flex-col gap-2", mine ? "chat-message--user" : "chat-message--assistant")}
+        >
             {shouldShowHeader ? (
                 <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
                     <div className={cn("max-w-[85%] px-1 sm:max-w-2xl", mine ? "text-right" : "text-left")}>
@@ -1012,7 +1026,10 @@ function ThreadMessageView({
                             {authorName.trim() !== "" ? (
                                 <span
                                     data-chat-author={mine ? "user" : "assistant"}
-                                    className="font-semibold text-foreground"
+                                    className={cn(
+                                        "chat-message__author font-semibold text-foreground",
+                                        mine ? "chat-message__author--user" : "chat-message__author--assistant",
+                                    )}
                                 >
                                     {displayParticipantName(authorName)}
                                 </span>
@@ -1024,7 +1041,7 @@ function ThreadMessageView({
             ) : null}
 
             {message.text.trim() !== "" ? (
-                <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
+                <div className={cn("chat-message__content flex w-full", mine ? "justify-end" : "justify-start")}>
                     <ChatBubble text={message.text} mine={mine} />
                 </div>
             ) : null}
@@ -1033,7 +1050,7 @@ function ThreadMessageView({
                 <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
                     <div
                         className={cn(
-                            "flex max-w-[85%] flex-wrap gap-3 px-1 sm:max-w-2xl",
+                            "chat-message__attachments flex max-w-[85%] flex-wrap gap-3 px-1 sm:max-w-2xl",
                             mine ? "justify-end" : "justify-start",
                         )}
                     >
@@ -1249,7 +1266,9 @@ function processClientToolRequests({
                 });
                 session.finishClientToolCall(request.requestId, { responseSent: true });
             } catch (error) {
-                session.finishClientToolCall(request.requestId, { responseSent: false });
+                session.finishClientToolCall(request.requestId, {
+                    responseSent: false,
+                });
                 updateCall(clientToolCallKey(session.threadPath, request.requestId), {
                     status: "failed",
                     output: new ErrorContent({ text: describeError(error) }),

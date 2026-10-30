@@ -13,6 +13,7 @@ import {
     AgentThreadFeed,
     AgentThreadInput,
     AgentThreadProvider,
+    ReasoningTrace,
     useAgentThreadFeedState,
 } from "../../src/chat/agent-thread.js";
 
@@ -39,6 +40,14 @@ function FeedAuthors() {
 afterEach(cleanup);
 
 describe("AgentThreadFeed presentation", () => {
+    it("exposes reasoning hooks and preserves caller classes", () => {
+        const view = render(<ReasoningTrace text="Thinking" className="client-reasoning" />);
+
+        expect(
+            view.container.querySelector(".chat-message__reasoning.chat-message__markdown.client-reasoning")
+                ?.textContent,
+        ).toBe("Thinking");
+    });
     it.each([
         { label: undefined, expected: ["Saved user", "Other user", "Local user"] },
         { label: "me", expected: ["me"] },
@@ -92,6 +101,16 @@ describe("AgentThreadFeed presentation", () => {
         expect(screen.getByTestId("authors").textContent).toBe(
             JSON.stringify(["Saved user", "Other user", null, null]),
         );
+        expect(
+            view.container.querySelectorAll(
+                ".chat-message--user .chat-message__content .chat-message__bubble--user.chat-message__markdown",
+            ),
+        ).toHaveLength(3);
+        expect(
+            view.container.querySelector(".chat-message--assistant .chat-message__bubble--assistant")?.textContent,
+        ).toBe("Assistant answer");
+        expect(view.container.querySelectorAll(".chat-message__author--user")).toHaveLength(expected.length);
+        expect(view.container.querySelector(".chat-message__author--assistant")?.textContent).toBe("Helpful agent");
         expect(messages[0].senderName).toBe("Saved user");
     });
 
@@ -109,13 +128,18 @@ describe("AgentThreadFeed presentation", () => {
         await act(async () => {
             client.handleAgentMessage(new ThreadLoaded({ threadId }));
         });
-        fireEvent.change(screen.getByPlaceholderText("Type a message"), { target: { value: "Hello" } });
+        fireEvent.change(screen.getByPlaceholderText("Type a message"), {
+            target: { value: "Hello" },
+        });
         fireEvent.click(screen.getByRole("button", { name: "Send" }));
         await waitFor(() => {
             submitted = client.sent.find((message): message is TurnStart => message instanceof TurnStart);
             expect(submitted).toBeDefined();
         });
         expect(view.container.querySelector('[data-chat-author="user"]')?.textContent).toBe("me");
+        expect(view.container.querySelector(".chat-message--user .chat-message__bubble--user")?.textContent).toBe(
+            "Hello",
+        );
         expect(submitted?.senderName).toBe("Local user");
         expect(screen.getByTestId("authors").textContent).toBe(JSON.stringify(["Local user"]));
 
@@ -136,6 +160,23 @@ describe("AgentThreadFeed presentation", () => {
         });
         expect(screen.getByTestId("authors").textContent).toBe(JSON.stringify(["Local user"]));
         expect(view.container.querySelector('[data-chat-author="user"]')?.textContent).toBe("me");
-        expect(view.container.querySelectorAll('[data-chat-bubble="user"]')).toHaveLength(1);
+        expect(view.container.querySelectorAll(".chat-message__bubble--user")).toHaveLength(1);
+        await act(async () => {
+            client.handleAgentMessage(
+                new AgentTextContentDelta({
+                    threadId,
+                    turnId: "accepted-turn",
+                    itemId: "answer",
+                    text: "Streamed answer",
+                }),
+            );
+        });
+        await waitFor(() => {
+            expect(
+                view.container.querySelector(
+                    ".chat-message--assistant .chat-message__bubble--assistant.chat-message__markdown",
+                )?.textContent,
+            ).toBe("Streamed answer");
+        });
     });
 });
