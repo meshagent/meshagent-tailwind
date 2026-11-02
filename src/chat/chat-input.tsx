@@ -45,7 +45,6 @@ function resizeTextarea(element: HTMLTextAreaElement): void {
     if (element.value === "") {
         element.style.height = `${MIN_TEXTAREA_HEIGHT}px`;
         element.style.overflowY = "hidden";
-
     } else {
         element.style.height = "0px";
         element.style.overflowY = "hidden";
@@ -58,10 +57,7 @@ function resizeTextarea(element: HTMLTextAreaElement): void {
     }
 }
 
-export function useAutoResizingTextarea(
-    textareaRef: RefObject<HTMLTextAreaElement | null>,
-    value: string,
-): void {
+export function useAutoResizingTextarea(textareaRef: RefObject<HTMLTextAreaElement | null>, value: string): void {
     useLayoutEffect(() => {
         const element = textareaRef.current;
         if (!element) {
@@ -100,14 +96,17 @@ export function ChatInput({
     const value = controlledValue ?? uncontrolledValue;
     const attachmentStatusVersion = useAttachmentStatusVersion(attachments);
 
-    const setValue = useCallback((nextValue: string) => {
-        if (controlledValue === undefined) {
-            setUncontrolledValue(nextValue);
-        }
+    const setValue = useCallback(
+        (nextValue: string) => {
+            if (controlledValue === undefined) {
+                setUncontrolledValue(nextValue);
+            }
 
-        onValueChange?.(nextValue);
-        onTextChange?.(nextValue);
-    }, [controlledValue, onTextChange, onValueChange]);
+            onValueChange?.(nextValue);
+            onTextChange?.(nextValue);
+        },
+        [controlledValue, onTextChange, onValueChange],
+    );
 
     useAutoResizingTextarea(textareaRef, value);
 
@@ -125,11 +124,13 @@ export function ChatInput({
             return;
         }
 
-        void onSubmit(new ChatMessage({
-            id: uuidV4(),
-            text: trimmed,
-            attachments: attachments.map((attachment) => attachment.path),
-        }));
+        void onSubmit(
+            new ChatMessage({
+                id: uuidV4(),
+                text: trimmed,
+                attachments: attachments.map((attachment) => attachment.path),
+            }),
+        );
 
         if (!clearOnSubmit) {
             return;
@@ -139,36 +140,45 @@ export function ChatInput({
         setAttachments([]);
     }, [attachments, canSend, clearOnSubmit, onSubmit, setAttachments, setValue, value]);
 
-    const handleKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
-        if (disabled) {
-            return;
-        }
-
-        if (event.key === "Enter" && !event.shiftKey) {
-            event.preventDefault();
-
-            if (showCancelButton) {
-                onCancelRequest?.();
+    const handleKeyDown = useCallback(
+        (event: KeyboardEvent<HTMLTextAreaElement>) => {
+            if (disabled) {
                 return;
             }
 
-            handleSend();
-        }
-    }, [disabled, handleSend, onCancelRequest, showCancelButton]);
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
 
-    const handleChange = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
-        const nextValue = event.currentTarget.value;
-        resizeTextarea(event.currentTarget);
-        setValue(nextValue);
-    }, [setValue]);
+                if (showCancelButton) {
+                    onCancelRequest?.();
+                    return;
+                }
 
-    const cancelAttachment = useCallback((attachment: FileUpload) => {
-        if (disabled) {
-            return;
-        }
+                handleSend();
+            }
+        },
+        [disabled, handleSend, onCancelRequest, showCancelButton],
+    );
 
-        setAttachments(attachments.filter((currentAttachment) => currentAttachment !== attachment));
-    }, [attachments, disabled, setAttachments]);
+    const handleChange = useCallback(
+        (event: ChangeEvent<HTMLTextAreaElement>) => {
+            const nextValue = event.currentTarget.value;
+            resizeTextarea(event.currentTarget);
+            setValue(nextValue);
+        },
+        [setValue],
+    );
+
+    const cancelAttachment = useCallback(
+        (attachment: FileUpload) => {
+            if (disabled) {
+                return;
+            }
+
+            setAttachments(attachments.filter((currentAttachment) => currentAttachment !== attachment));
+        },
+        [attachments, disabled, setAttachments],
+    );
 
     const trailingButton = showCancelButton ? (
         <SubmitButton onClick={onCancelRequest} showCancelButton title="Stop" ariaLabel="Stop" />
@@ -177,47 +187,56 @@ export function ChatInput({
     ) : null;
 
     return (
-      <div className={cn(
-        "flex flex-col mx-auto w-full max-w-4xl gap-2",
-        "border border-input/70 rounded-md bg-background p-1 shadow-xs",
-        "focus-within:border-primary focus-within:[outline:1px_solid_var(--color-primary)]",
-        className,
-      )}>
-          {attachments.length > 0 ? (
-              <div className="flex max-w-full flex-wrap gap-2 px-1 pt-1">
-                  {attachments.map((attachment, index) => (
-                      <UploadPill
-                          key={`${attachment.path}-${index}`}
-                          attachment={attachment}
-                          onCancel={cancelAttachment}
-                      />
-                  ))}
-              </div>
-          ) : null}
+        <div
+            className={cn(
+                "chat-composer flex flex-col mx-auto w-full max-w-4xl gap-2",
+                "border border-input/70 rounded-md bg-background p-1 shadow-xs",
+                "focus-within:border-primary focus-within:[outline:1px_solid_var(--color-primary)]",
+                className,
+            )}
+        >
+            {attachments.length > 0 ? (
+                <div className="flex max-w-full flex-wrap gap-2 px-1 pt-1">
+                    {attachments.map((attachment, index) => (
+                        <UploadPill
+                            key={`${attachment.path}-${index}`}
+                            attachment={attachment}
+                            onCancel={cancelAttachment}
+                        />
+                    ))}
+                </div>
+            ) : null}
 
-          <div className={cn("flex items-center gap-2", !enableFileUpload && "pl-1", inputRowClassName)}>
-              {leadingButton}
-              {enableFileUpload ? (<FileUploader onFilesSelected={onFilesSelected} disabled={disabled} />) : null}
+            <div
+                className={cn(
+                    "chat-composer__input-row flex items-center gap-2",
+                    !enableFileUpload && "pl-1",
+                    inputRowClassName,
+                )}
+            >
+                {leadingButton}
+                {enableFileUpload ? <FileUploader onFilesSelected={onFilesSelected} disabled={disabled} /> : null}
 
-              <textarea
-                  ref={textareaRef}
-                  rows={1}
-                  autoFocus={autoFocus}
-                  placeholder={placeholder}
-                  className={cn(
-                    "min-h-5 max-h-40",
-                    "flex-1 resize-none border-0 bg-transparent p-0 leading-5",
-                    "shadow-none outline-none ring-0 focus:ring-0 focus-visible:ring-0",
-                    "disabled:cursor-not-allowed disabled:opacity-50",
-                    "md:text-sm",
-                    textareaClassName,
-                  )}
-                  readOnly={disabled}
-                  value={value}
-                  onChange={handleChange}
-                  onKeyDown={handleKeyDown} />
-              {trailingButton}
-          </div>
-      </div>
+                <textarea
+                    ref={textareaRef}
+                    rows={1}
+                    autoFocus={autoFocus}
+                    placeholder={placeholder}
+                    className={cn(
+                        "chat-composer__input min-h-5 max-h-40",
+                        "flex-1 resize-none border-0 bg-transparent p-0 leading-5",
+                        "shadow-none outline-none ring-0 focus:ring-0 focus-visible:ring-0",
+                        "disabled:cursor-not-allowed disabled:opacity-50",
+                        "md:text-sm",
+                        textareaClassName,
+                    )}
+                    readOnly={disabled}
+                    value={value}
+                    onChange={handleChange}
+                    onKeyDown={handleKeyDown}
+                />
+                {trailingButton}
+            </div>
+        </div>
     );
 }

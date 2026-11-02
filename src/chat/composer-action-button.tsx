@@ -29,10 +29,15 @@ export function ComposerActionButton({
                 type="button"
                 size="icon"
                 variant="ghost"
-                className={cn("relative size-9 rounded-full", disabled ? "opacity-55" : "cursor-pointer", className)}
+                className={cn(
+                    "chat-composer__action relative size-9 rounded-full",
+                    disabled ? "opacity-55" : "cursor-pointer",
+                    className,
+                )}
                 disabled={disabled}
                 onClick={onClick}
-                title={disabled ? "Cancelling" : "Stop"}>
+                title={disabled ? "Cancelling" : "Stop"}
+            >
                 <LoaderCircle className="absolute h-9 w-9 animate-spin text-muted-foreground" />
                 <span className="relative inline-flex h-5 w-5 items-center justify-center rounded-full bg-foreground text-background">
                     <X className="h-3 w-3" />
@@ -45,11 +50,16 @@ export function ComposerActionButton({
         <Button
             type="button"
             size="icon"
-            className={cn("size-9 rounded-full shadow-xs", !disabled && "cursor-pointer", className)}
+            className={cn(
+                "chat-composer__action size-9 rounded-full shadow-xs",
+                !disabled && "cursor-pointer",
+                className,
+            )}
             disabled={disabled}
             onClick={onClick}
             title={title}
-            aria-label={ariaLabel}>
+            aria-label={ariaLabel}
+        >
             {icon ?? <ArrowUp className="h-4 w-4" />}
         </Button>
     );

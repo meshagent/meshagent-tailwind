@@ -7,7 +7,11 @@ import { ComposerActionButton, type ComposerActionButtonProps } from "../../src/
 import { FileAttachment, UploadStatus, type FileUpload } from "../../src/chat/file-attachment.js";
 
 class TestUpload extends FileAttachment {
-    constructor(path: string, initialStatus = UploadStatus.Uploading, options: { mimeType?: string; displayName?: string } = {}) {
+    constructor(
+        path: string,
+        initialStatus = UploadStatus.Uploading,
+        options: { mimeType?: string; displayName?: string } = {},
+    ) {
         super({ path, initialStatus, ...options });
     }
 
@@ -21,6 +25,29 @@ afterEach(() => {
 });
 
 describe("ChatInput", () => {
+    it("preserves public hooks and caller classes across action states", () => {
+        const props = {
+            attachments: [],
+            setAttachments: vi.fn(),
+            onFilesSelected: vi.fn(),
+            onSubmit: vi.fn(),
+            className: "client-composer",
+            inputRowClassName: "client-row",
+            textareaClassName: "client-input",
+        };
+        const view = render(<ChatInput {...props} />);
+
+        expect(view.container.querySelector(".chat-composer.client-composer")).not.toBeNull();
+        expect(view.container.querySelector(".chat-composer__input-row.client-row")).not.toBeNull();
+        expect(view.container.querySelector(".chat-composer__input.client-input")).toBe(screen.getByRole("textbox"));
+        expect(view.container.querySelector(".chat-composer__action")).toBe(
+            screen.getByRole("button", { name: "Send" }),
+        );
+        view.rerender(<ComposerActionButton showCancelButton className="client-action" />);
+        expect(view.container.querySelector(".chat-composer__action.client-action")).toBe(screen.getByRole("button"));
+        view.rerender(<ComposerActionButton showCancelButton disabled className="client-action" />);
+        expect(view.container.querySelector(".chat-composer__action.client-action")).toHaveProperty("disabled", true);
+    });
     it("passes draft readiness and submission to a custom action component", () => {
         const onSubmit = vi.fn();
         const upload = new TestUpload("uploaded-files/notes.txt");
@@ -40,7 +67,9 @@ describe("ChatInput", () => {
         fireEvent.click(button);
         expect(onSubmit).not.toHaveBeenCalled();
 
-        fireEvent.change(screen.getByRole("textbox"), { target: { value: "  Custom draft  " } });
+        fireEvent.change(screen.getByRole("textbox"), {
+            target: { value: "  Custom draft  " },
+        });
         expect(button).toHaveProperty("disabled", false);
         rerender(<ChatInput {...props} attachments={[upload]} />);
         expect(button).toHaveProperty("disabled", true);
@@ -116,12 +145,18 @@ describe("ChatInput", () => {
         );
 
         const textarea = screen.getByPlaceholderText("Message the room") as HTMLTextAreaElement;
-        Object.defineProperty(textarea, "scrollHeight", { configurable: true, value: 80 });
+        Object.defineProperty(textarea, "scrollHeight", {
+            configurable: true,
+            value: 80,
+        });
         fireEvent.change(textarea, { target: { value: "two lines" } });
         expect(textarea.style.height).to.equal("80px");
         expect(textarea.style.overflowY).to.equal("hidden");
 
-        Object.defineProperty(textarea, "scrollHeight", { configurable: true, value: 240 });
+        Object.defineProperty(textarea, "scrollHeight", {
+            configurable: true,
+            value: 240,
+        });
         fireEvent.change(textarea, { target: { value: "many lines" } });
         expect(textarea.style.height).to.equal("160px");
         expect(textarea.style.overflowY).to.equal("auto");
