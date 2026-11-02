@@ -34,6 +34,17 @@ const patch = [
 ].join("\n");
 
 describe("AgentThreadMessageStatusStore", () => {
+    it("handles oversized lifecycle arguments before subsequent valid messages", () => {
+        const store = new AgentThreadMessageStatusStore();
+        store.apply(new AgentThreadStatus({ threadId, status: "Working", pendingItemId: "one" }));
+        let nested: Record<string, unknown> = {};
+        for (let i = 0; i < 10000; i++) nested = { patch: nested };
+        store.apply(new AgentToolCallStarted({ threadId, itemId: "one", tool: "apply_patch", arguments: nested }));
+        expect(store.state({ path: threadId, supportsAgentMessages: true }).text).to.equal("Applying patch");
+        store.apply(new AgentToolCallStarted({ threadId, itemId: "one", tool: "apply_patch", arguments: { patch } }));
+        expect(store.state({ path: threadId, supportsAgentMessages: true }).text).to.equal("Editing src/app.ts");
+    });
+
     it("parses pending messages from queued status JSON", () => {
         const pending = PendingAgentMessage.fromQueueJson({
             message_id: "queued-1",
