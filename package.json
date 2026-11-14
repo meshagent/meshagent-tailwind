@@ -10,7 +10,8 @@
         "build:js": "node build.js",
         "build:css": "tailwindcss -c tailwind.config.js -i styles.css -o dist/index.css --minify",
         "build:types": "npm run build:deps && tsc -p tsconfig.esm.json && tsc -p tsconfig.cjs.json",
-        "build": "npm run build:js && npm run build:types && npm run build:css"
+        "build": "npm run build:js && npm run build:types && npm run build:css",
+        "test:exports": "npm run build:js && npm run build:types && node --test test/package-exports.test.mjs"
     },
     "author": "Timu, LLC",
     "license": "Apache-2.0",
@@ -25,7 +26,13 @@
             "default": "./dist/esm/index.js"
         },
         "./dist/index.css": "./dist/index.css",
-        "./package.json": "./package.json"
+        "./package.json": "./package.json",
+        "./chat": {
+            "types": "./dist/esm/chat/index.d.ts",
+            "import": "./dist/esm/chat/index.js",
+            "require": "./dist/cjs/chat/index.js",
+            "default": "./dist/esm/chat/index.js"
+        }
     },
     "files": [
         "dist",
