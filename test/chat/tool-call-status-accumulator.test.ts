@@ -132,6 +132,103 @@ describe("LiveToolCallAccumulator", () => {
 });
 
 describe("patch status helpers", () => {
+    function chain(key: string, depth: number, leaf: unknown = null): Record<string, unknown> {
+        let value = leaf;
+        for (let i = 0; i < depth; i++) value = { [key]: value };
+        return value as Record<string, unknown>;
+    }
+
+    it("does not repeatedly traverse null-leaf preferred children", () => {
+        for (const [key, search] of [["patch", applyPatchTextFromArguments], ["operation", applyPatchPathFromArguments]] as const) {
+            let visits = 0;
+            let value: unknown = null;
+            for (let i = 0; i < 16; i++) {
+                value = new Proxy({ [key]: value }, {
+                    ownKeys(target) {
+                        visits++;
+                        return Reflect.ownKeys(target);
+                    },
+                });
+            }
+            expect(search(value)).to.equal(undefined);
+            expect(visits).to.be.lessThan(200);
+        }
+    });
+
+    it("bounds depth through every argument shape", () => {
+        for (const key of ["patch", "input", "diff", "other"]) {
+            expect(applyPatchTextFromArguments(chain(key, 64, " text "))).to.equal(" text ");
+            expect(applyPatchTextFromArguments(chain(key, 65, "text"))).to.equal(undefined);
+            expect(applyPatchTextFromArguments(chain(key, 10000))).to.equal(undefined);
+        }
+        expect(applyPatchPathFromArguments(chain("operation", 64, { path: " x " }))).to.equal("x");
+        expect(applyPatchPathFromArguments(chain("operation", 65, { path: "x" }))).to.equal(undefined);
+        expect(applyPatchTextFromArguments({ patch: chain("patch", 63, {}), input: "valid" })).to.equal("valid");
+        expect(applyPatchPathFromArguments({ operation: chain("operation", 63, {}), fallback: { path: "valid" } })).to.equal("valid");
+        let lists: unknown = "text";
+        for (let i = 0; i < 10000; i++) lists = [lists];
+        expect(applyPatchTextFromArguments(lists)).to.equal(undefined);
+        expect(applyPatchPathFromArguments(lists)).to.equal(undefined);
+    });
+
+    it("bounds wide maps and lists without eagerly reading all values", () => {
+        let reads = 0;
+        const values = Object.fromEntries(Array.from({ length: 10000 }, (_, i) => [`key${i}`, null]));
+        const wide = new Proxy({ ...values, last: "hidden" }, {
+            get(target, key, receiver) {
+                reads++;
+                return Reflect.get(target, key, receiver);
+            },
+        });
+        expect(applyPatchTextFromArguments(wide)).to.equal(undefined);
+        expect(reads).to.be.lessThan(5000);
+        reads = 0;
+        expect(applyPatchPathFromArguments(wide)).to.equal(undefined);
+        expect(reads).to.be.lessThan(5000);
+        const list = [...Array(10000).fill(null), "hidden"];
+        expect(applyPatchTextFromArguments(list)).to.equal(undefined);
+        expect(applyPatchPathFromArguments([...list, { path: "hidden" }])).to.equal(undefined);
+        expect(applyPatchTextFromArguments({ patch: list, input: "hidden" })).to.equal(undefined);
+    });
+
+    it("does not revisit cycles or aliased subtrees", () => {
+        const cycle: Record<string, unknown> = {};
+        cycle.patch = cycle;
+        cycle.operation = cycle;
+        expect(applyPatchTextFromArguments(cycle)).to.equal(undefined);
+        expect(applyPatchPathFromArguments(cycle)).to.equal(undefined);
+        const list: unknown[] = [];
+        list.push(list);
+        expect(applyPatchTextFromArguments(list)).to.equal(undefined);
+        let reads = 0;
+        let shared: unknown = null;
+        for (let i = 0; i < 30; i++) {
+            shared = new Proxy({ patch: shared, input: shared }, {
+                get(target, key, receiver) {
+                    reads++;
+                    return Reflect.get(target, key, receiver);
+                },
+            });
+        }
+        expect(applyPatchTextFromArguments(shared)).to.equal(undefined);
+        expect(reads).to.be.lessThan(200);
+    });
+
+    it("preserves priority and recovers after an oversized message", () => {
+        expect(applyPatchTextFromArguments({ diff: "diff", input: "input", patch: " patch " })).to.equal(" patch ");
+        expect(applyPatchTextFromArguments({ other: [null, " fallback "] })).to.equal(" fallback ");
+        expect(applyPatchPathFromArguments({ path: " direct ", operation: { path: "nested" } })).to.equal("direct");
+        expect(applyPatchPathFromArguments({ other: { path: "fallback" }, operation: { path: "nested" } })).to.equal("nested");
+        expect(applyPatchPathFromArguments("bare string")).to.equal(undefined);
+        expect(applyPatchStatusInfo({
+            arguments: { path: "explicit", patch },
+            deltaText: "*** Update File: streamed\n@@\n+one\n+two",
+        })).to.deep.equal({ path: "explicit", counts: { added: 2, removed: 0 } });
+        const accumulator = new LiveToolCallAccumulator();
+        expect(accumulator.upsert({ itemId: "one", tool: "apply_patch", arguments: chain("patch", 10000) }).text).to.equal("Applying patch");
+        expect(accumulator.upsert({ itemId: "one", tool: "apply_patch", arguments: { patch } }).text).to.equal("Editing src/app.ts");
+    });
+
     it("finds patch text and paths recursively in arguments", () => {
         expect(applyPatchTextFromArguments({ nested: [{ input: patch }] })).to.equal(patch);
         expect(applyPatchPathFromArguments({ operation: { path: " src/app.ts " } })).to.equal("src/app.ts");

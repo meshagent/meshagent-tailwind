@@ -154,63 +154,77 @@ export interface ApplyPatchStatusInfo {
     counts?: PatchLineCounts;
 }
 
-export function applyPatchTextFromArguments(value: unknown): string | undefined {
-    if (typeof value === "string") {
-        return value.trim() === "" ? undefined : value;
-    }
-    if (Array.isArray(value)) {
-        for (const nested of value) {
-            const text = applyPatchTextFromArguments(nested);
-            if (text != null) {
-                return text;
+// Keep these traversal limits and semantics aligned with Flutter's
+// tool_argument_search.dart. Exhausted searches retain generic UI metadata.
+const maxArgumentDepth = 64;
+const maxArgumentWork = 4096;
+
+function searchToolArguments(value: unknown, pathOnly: boolean): string | undefined {
+    const preferredKeys = pathOnly ? ["operation"] : ["patch", "input", "diff"];
+    const seen = new WeakSet<object>();
+    let remaining = maxArgumentWork;
+    let exhausted = false;
+    const step = (): boolean => {
+        if (exhausted || remaining-- <= 0) {
+            exhausted = true;
+            return false;
+        }
+        return true;
+    };
+    const find = (current: unknown, depth: number): string | undefined => {
+        if (!step() || depth > maxArgumentDepth) {
+            exhausted = true;
+            return undefined;
+        }
+        if (typeof current === "string") {
+            return !pathOnly && current.trim() !== "" ? current : undefined;
+        }
+        if (!isRecord(current) && !Array.isArray(current)) {
+            return undefined;
+        }
+        if (seen.has(current)) {
+            return undefined;
+        }
+        seen.add(current);
+        if (Array.isArray(current)) {
+            for (const child of current) {
+                const result = find(child, depth + 1);
+                if (exhausted) return undefined;
+                if (result != null) return result;
             }
+            return undefined;
+        }
+        if (pathOnly) {
+            const path = current.path;
+            if (typeof path === "string" && path.trim() !== "") return path.trim();
+        }
+        for (const key of preferredKeys) {
+            if (!step()) return undefined;
+            const child = current[key];
+            if (child == null) continue;
+            const result = find(child, depth + 1);
+            if (exhausted) return undefined;
+            if (result != null) return result;
+        }
+        // Do not materialize Object.values or revisit preferred children.
+        for (const key in current) {
+            if (!step()) return undefined;
+            if (!Object.prototype.hasOwnProperty.call(current, key) || preferredKeys.includes(key)) continue;
+            const result = find(current[key], depth + 1);
+            if (exhausted) return undefined;
+            if (result != null) return result;
         }
         return undefined;
-    }
-    if (isRecord(value)) {
-        for (const key of ["patch", "input", "diff"]) {
-            const text = applyPatchTextFromArguments(value[key]);
-            if (text != null) {
-                return text;
-            }
-        }
-        for (const nested of Object.values(value)) {
-            const text = applyPatchTextFromArguments(nested);
-            if (text != null) {
-                return text;
-            }
-        }
-    }
-    return undefined;
+    };
+    return find(value, 0);
+}
+
+export function applyPatchTextFromArguments(value: unknown): string | undefined {
+    return searchToolArguments(value, false);
 }
 
 export function applyPatchPathFromArguments(value: unknown): string | undefined {
-    if (Array.isArray(value)) {
-        for (const nested of value) {
-            const nestedPath = applyPatchPathFromArguments(nested);
-            if (nestedPath != null) {
-                return nestedPath;
-            }
-        }
-        return undefined;
-    }
-    if (isRecord(value)) {
-        const path = value.path;
-        if (typeof path === "string" && path.trim() !== "") {
-            return path.trim();
-        }
-        const operationPath = applyPatchPathFromArguments(value.operation);
-        if (operationPath != null) {
-            return operationPath;
-        }
-        for (const nested of Object.values(value)) {
-            const nestedPath = applyPatchPathFromArguments(nested);
-            if (nestedPath != null) {
-                return nestedPath;
-            }
-        }
-    }
-    return undefined;
+    return searchToolArguments(value, true);
 }
 
 export function applyPatchPathFromText(patch: string): string | undefined {

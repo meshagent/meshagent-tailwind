@@ -20,9 +20,14 @@ import type {
     ChatThreadSession,
     ClientToolkitDescription,
 } from "@meshagent/meshagent-agents";
+
 import { buildChatThreadTimeline, buildMergedChatThreadTimeline } from "./chat-thread-timeline.js";
 import type { AgentUsageSnapshot, ChatThreadItem } from "./chat-thread-timeline.js";
-export { AgentUsageSnapshot, shouldReplaceAgentUsageSnapshot } from "./chat-thread-timeline.js";
+
+export {
+    AgentUsageSnapshot,
+    shouldReplaceAgentUsageSnapshot,
+} from "./chat-thread-timeline.js";
 export type { ChatThreadItem } from "./chat-thread-timeline.js";
 
 import { ChevronDown, ChevronRight, Download, FileText, ImageOff, Terminal } from "lucide-react";
@@ -468,9 +473,12 @@ function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactEleme
     }
     return (
         <div
+            data-chat-bubble={mine ? "user" : "assistant"}
             className={cn(
-                "w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
-                mine ? "bg-secondary/85 text-foreground" : "bg-muted/70 text-foreground",
+                "chat-message__bubble chat-message__markdown w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
+                mine
+                    ? "chat-message__bubble--user bg-secondary/85 text-foreground"
+                    : "chat-message__bubble--assistant bg-muted/70 text-foreground",
             )}
         >
             <MarkdownBlock text={text} />
@@ -489,7 +497,12 @@ export function ReasoningTrace({ text, className }: ReasoningTraceProps): ReactE
     }
 
     return (
-        <div className={cn("mr-[50px] ml-1.5 px-4 py-1 text-sm leading-6 text-muted-foreground", className)}>
+        <div
+            className={cn(
+                "chat-message__reasoning chat-message__markdown mr-[50px] ml-1.5 px-4 py-1 text-sm leading-6 text-muted-foreground",
+                className,
+            )}
+        >
             <MarkdownBlock text={text} />
         </div>
     );
@@ -917,6 +930,7 @@ function ThreadMessageView({
     chatFeedWidgetsByName,
     onSendMessage,
     forceHideHeader = false,
+    userDisplayName,
 }: {
     room?: RoomClient;
     message: ChatThreadItem;
@@ -926,6 +940,7 @@ function ThreadMessageView({
     chatFeedWidgetsByName: ReadonlyMap<string, ChatFeedWidget>;
     onSendMessage?: (message: string) => void;
     forceHideHeader?: boolean;
+    userDisplayName?: string;
 }): ReactElement | null {
     if (message.kind === "error") {
         return <div className="px-6 py-1 text-center text-sm text-destructive">{message.text}</div>;
@@ -986,13 +1001,19 @@ function ThreadMessageView({
     }
 
     const mine = message.role === "user";
-    const authorName = message.authorName ?? (mine ? localParticipantName : displayParticipantName(agentName));
+    const authorName = mine
+        ? (userDisplayName ?? message.authorName ?? localParticipantName)
+        : (message.authorName ?? displayParticipantName(agentName));
     const previousAuthor =
-        previous?.authorName ?? (previous?.role === "user" ? localParticipantName : displayParticipantName(agentName));
+        previous?.role === "user"
+            ? (userDisplayName ?? previous.authorName ?? localParticipantName)
+            : (previous?.authorName ?? displayParticipantName(agentName));
     const shouldShowHeader = !forceHideHeader && (previous?.kind !== "message" || previousAuthor !== authorName);
 
     return (
-        <div className="flex flex-col gap-2">
+        <div
+            className={cn("chat-message flex flex-col gap-2", mine ? "chat-message--user" : "chat-message--assistant")}
+        >
             {shouldShowHeader ? (
                 <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
                     <div className={cn("max-w-[85%] px-1 sm:max-w-2xl", mine ? "text-right" : "text-left")}>
@@ -1003,7 +1024,13 @@ function ThreadMessageView({
                             )}
                         >
                             {authorName.trim() !== "" ? (
-                                <span className="font-semibold text-foreground">
+                                <span
+                                    data-chat-author={mine ? "user" : "assistant"}
+                                    className={cn(
+                                        "chat-message__author font-semibold text-foreground",
+                                        mine ? "chat-message__author--user" : "chat-message__author--assistant",
+                                    )}
+                                >
                                     {displayParticipantName(authorName)}
                                 </span>
                             ) : null}
@@ -1014,7 +1041,7 @@ function ThreadMessageView({
             ) : null}
 
             {message.text.trim() !== "" ? (
-                <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
+                <div className={cn("chat-message__content flex w-full", mine ? "justify-end" : "justify-start")}>
                     <ChatBubble text={message.text} mine={mine} />
                 </div>
             ) : null}
@@ -1023,7 +1050,7 @@ function ThreadMessageView({
                 <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
                     <div
                         className={cn(
-                            "flex max-w-[85%] flex-wrap gap-3 px-1 sm:max-w-2xl",
+                            "chat-message__attachments flex max-w-[85%] flex-wrap gap-3 px-1 sm:max-w-2xl",
                             mine ? "justify-end" : "justify-start",
                         )}
                     >
@@ -1179,9 +1206,13 @@ function processClientToolRequests({
 
         replayingClientToolSessions.delete(session);
         const completedRequestIds = new Set(
-            buildChatThreadTimeline(session.messages).items
-                .filter((item) => item.kind === "tool_call" && item.toolkit === "client" &&
-                    (item.state === "completed" || item.state === "failed"))
+            buildChatThreadTimeline(session.messages)
+                .items.filter(
+                    (item) =>
+                        item.kind === "tool_call" &&
+                        item.toolkit === "client" &&
+                        (item.state === "completed" || item.state === "failed"),
+                )
                 .map((item) => item.clientToolRequestId ?? item.id),
         );
 
@@ -1235,7 +1266,9 @@ function processClientToolRequests({
                 });
                 session.finishClientToolCall(request.requestId, { responseSent: true });
             } catch (error) {
-                session.finishClientToolCall(request.requestId, { responseSent: false });
+                session.finishClientToolCall(request.requestId, {
+                    responseSent: false,
+                });
                 updateCall(clientToolCallKey(session.threadPath, request.requestId), {
                     status: "failed",
                     output: new ErrorContent({ text: describeError(error) }),
@@ -1582,7 +1615,9 @@ export function AgentThreadProvider({
                 const override =
                     session == null
                         ? undefined
-                        : clientToolCallOverrides.get(clientToolCallKey(session.threadPath, item.clientToolRequestId ?? item.id));
+                        : clientToolCallOverrides.get(
+                              clientToolCallKey(session.threadPath, item.clientToolRequestId ?? item.id),
+                          );
 
                 if (
                     override == null ||
@@ -1860,6 +1895,8 @@ export function useAgentThreadStatus() {
 }
 
 export interface AgentThreadFeedProps {
+    /** Presentation-only label for user messages; does not change participant identity. */
+    userDisplayName?: string;
     /** Show the built-in progress overlay and reserve its bottom spacing. Defaults to true. */
     showStatusIndicator?: boolean;
     /** Renders application-owned content after a visible feed item without sending it to the agent. */
@@ -1872,6 +1909,7 @@ export function AgentThreadFeed({
     renderAfterItem,
     renderUnanchored,
     showStatusIndicator = true,
+    userDisplayName,
 }: AgentThreadFeedProps = {}): ReactElement {
     const {
         room,
@@ -1924,7 +1962,7 @@ export function AgentThreadFeed({
                             return (
                                 <div
                                     className={cn(
-                                        "mx-auto w-full max-w-[912px] px-1 py-3",
+                                        "chat-scroll__message-content mx-auto w-full max-w-[912px] px-1 py-3",
                                         item.id === firstRenderedItemId ? "pt-6" : null,
                                         item.id === lastRenderedItemId
                                             ? showStatusIndicator && statusText
@@ -1937,6 +1975,7 @@ export function AgentThreadFeed({
                                     <ThreadMessageView
                                         room={room}
                                         message={item}
+                                        userDisplayName={userDisplayName}
                                         previous={previousItemById.get(item.id) ?? null}
                                         localParticipantName={localParticipantName}
                                         agentName={agentName}
