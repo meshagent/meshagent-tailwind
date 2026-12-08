@@ -191,7 +191,7 @@ export function ChatInput({
             className={cn(
                 "chat-composer flex flex-col mx-auto w-full max-w-4xl gap-2",
                 "border border-input/70 rounded-md bg-background p-1 shadow-xs",
-                "focus-within:border-primary focus-within:[outline:1px_solid_var(--color-primary)]",
+                "focus-within:border-primary",
                 className,
             )}
         >

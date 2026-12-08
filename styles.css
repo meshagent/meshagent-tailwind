@@ -1,11 +1,51 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
+@source "./node_modules/streamdown/dist/*.js";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @custom-variant dark (&:is(.dark *));
+
+.chat-processing-slot {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 1s cubic-bezier(0.2, 0, 0, 1), opacity 240ms ease;
+}
+
+.chat-processing-slot[data-visible="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.chat-processing-spinner {
+  color: var(--muted-foreground);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .chat-processing-spinner {
+    animation: chat-processing-spin 1.25s linear infinite, chat-processing-color 1.8s ease-in-out infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-processing-slot {
+    transition: none;
+  }
+}
+
+@keyframes chat-processing-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes chat-processing-color {
+  0%, 100% { color: var(--primary); }
+  33% { color: var(--foreground); }
+  66% { color: var(--muted-foreground); }
+}
 
 #root {
   max-width: 1280px;

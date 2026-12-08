@@ -1,6 +1,7 @@
 // Keep chat imports independent of the package root, which also exports meetings.
 
 export { PortalContainerProvider } from "../components/ui/portal-container.js";
+export { SyntaxHighlightingProvider, type SyntaxHighlighterProps } from "../syntax-highlighting/context.js";
 export * from "./agent-thread.js";
 export {
     AgentThreadMessageStatusStore,

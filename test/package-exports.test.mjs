@@ -22,14 +22,15 @@ async function bundle(contents) {
     return result.metafile;
 }
 
-test("the chat export ships JavaScript and declarations for each entry", async () => {
+test("chat and highlighting ship JavaScript and declarations for each entry", async () => {
     const manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8"));
-    const entry = manifest.exports["./chat"];
+    for (const subpath of ["./chat", "./syntax-highlighting"]) {
+        const entry = manifest.exports[subpath];
+        assert.ok(entry);
 
-    assert.ok(entry);
-
-    for (const target of Object.values(entry)) {
-        await access(resolve(root, target));
+        for (const target of Object.values(entry)) {
+            await access(resolve(root, target));
+        }
     }
 
     await access(resolve(root, "dist/cjs/chat/index.d.ts"));
@@ -39,14 +40,14 @@ for (const [format, contents] of [
     ["esm", 'export * from "@meshagent/meshagent-tailwind/chat";'],
     ["cjs", 'module.exports = require("@meshagent/meshagent-tailwind/chat");'],
 ]) {
-    test(`the ${format} chat entry excludes meetings and LiveKit`, async () => {
+    test(`the ${format} chat entry excludes meetings, LiveKit, and highlighters`, async () => {
         const metadata = await bundle(contents);
         const inputs = Object.keys(metadata.inputs);
         const output = Object.values(metadata.outputs)[0];
 
         assert.ok(inputs.includes(`dist/${format}/chat/index.js`));
         assert.deepEqual(
-            inputs.filter((name) => /(?:^|\/)meetings\/|livekit/i.test(name)),
+            inputs.filter((name) => /(?:^|\/)meetings\/|livekit|(?:^|\/)(?:react-syntax-highlighter|refractor)\//i.test(name)),
             [],
         );
 
@@ -61,6 +62,7 @@ for (const [format, contents] of [
                 "ChatInput",
                 "ComposerActionButton",
                 "PortalContainerProvider",
+                "SyntaxHighlightingProvider",
             ]) {
                 assert.ok(output.exports.includes(name), `Missing chat export: ${name}`);
             }
@@ -83,4 +85,9 @@ test("root and chat imports share the agent-thread module", async () => {
     assert.ok(output.exports.includes("AgentThreadProvider"));
     assert.ok(output.exports.includes("ChatProvider"));
     assert.ok(output.exports.includes("MeetingView"));
+});
+
+test("explicitly importing the Prism adapter includes the highlighter", async () => {
+    const metadata = await bundle('export { PrismSyntaxHighlighter } from "@meshagent/meshagent-tailwind/syntax-highlighting";');
+    assert.ok(Object.keys(metadata.inputs).some((name) => /(?:^|\/)refractor\//.test(name)));
 });

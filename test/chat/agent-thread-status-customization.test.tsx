@@ -42,7 +42,7 @@ function Controls() {
 afterEach(cleanup);
 
 describe("AgentThread status customization", () => {
-    it("suppresses the overlay and its spacing while retaining external Stop", async () => {
+    it("suppresses the status row and its spacing while retaining external Stop", async () => {
         const client = new Client();
         const view = render(
             <AgentThreadProvider path="status-thread" chatClient={client}>
@@ -75,7 +75,7 @@ describe("AgentThread status customization", () => {
         });
 
         expect(screen.queryByText("Thinking")).to.equal(null);
-        expect(view.container.querySelector(".pb-24")).to.equal(null);
+        expect(view.container.querySelector(".chat-processing-slot")).to.equal(null);
         expect(screen.getByRole("button", { name: "Custom Stop" }).hasAttribute("disabled")).to.equal(false);
         fireEvent.click(screen.getByRole("button", { name: "Custom Stop" }));
         await waitFor(() => expect(client.sent).to.include("meshagent.agent.turn.interrupt"));
@@ -91,9 +91,9 @@ describe("AgentThread status customization", () => {
         expect(screen.getByRole("button", { name: "Custom Stop" }).hasAttribute("disabled")).to.equal(true);
     });
 
-    it("preserves the overlay by default", async () => {
+    it("shows the status row by default and retains it briefly after completion", async () => {
         const client = new Client();
-        render(
+        const view = render(
             <AgentThreadProvider path="status-thread" chatClient={client}>
                 <AgentThreadFeed />
             </AgentThreadProvider>,
@@ -104,7 +104,15 @@ describe("AgentThread status customization", () => {
             client.handleAgentMessage(new AgentThreadStatus({ threadId: "status-thread", status: "Thinking" }));
         });
 
-        expect(screen.getByText("Thinking")).toBeTruthy();
+        const slot = view.container.querySelector(".chat-processing-slot")!;
+        await waitFor(() => expect(slot.getAttribute("data-visible")).toBe("true"));
+        expect(screen.getByRole("status").textContent).toBe("Thinking");
+
+        await act(async () => {
+            client.handleAgentMessage(new AgentThreadStatus({ threadId: "status-thread", status: "" }));
+        });
+        expect(slot.getAttribute("data-visible")).toBe("true");
+        await waitFor(() => expect(slot.getAttribute("data-visible")).toBe("false"));
     });
 
     it("notifies before network work and reports submission failure", async () => {

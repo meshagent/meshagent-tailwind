@@ -272,6 +272,7 @@ function appendText(items: Map<string, ChatThreadItem>, itemId: string, base: Om
   upsertItem(items, {
     ...base,
     id: itemId,
+    createdAt: existing?.createdAt ?? base.createdAt,
     text: `${existing?.text ?? ""}${value}`,
     attachments: existing?.attachments ?? [],
   });

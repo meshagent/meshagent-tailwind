@@ -1,5 +1,5 @@
 import { Children, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { ReactElement, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { ErrorContent } from "@meshagent/meshagent";
 import type { Content, RemoteParticipant, RoomClient, Tool } from "@meshagent/meshagent";
@@ -31,21 +31,25 @@ export {
 export type { ChatThreadItem } from "./chat-thread-timeline.js";
 
 import { ChevronDown, ChevronRight, Download, FileText, ImageOff, Terminal } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import rehypeHighlight from "rehype-highlight";
-import rehypeSanitize from "rehype-sanitize";
-import remarkGfm from "remark-gfm";
 import { v4 as uuidV4 } from "uuid";
 
 import { Button } from "../components/ui/button.js";
 import { Spinner } from "../components/ui/spinner.js";
 import { cn } from "../lib/utils.js";
+import { useSyntaxHighlighter } from "../syntax-highlighting/context.js";
 import { ChatInput, type ChatInputProps } from "./chat-input.js";
 import { useAttachmentStatusVersion } from "./chat-input-state.js";
 import { ChatMessage } from "./chat-message.js";
 import { ComposerActionButton } from "./composer-action-button.js";
 import { ChatScroller } from "./chat-scroller.js";
 import { ChatTypingIndicator } from "./chat-typing-indicator.js";
+import {
+    Streamdown,
+    defaultComponents,
+    defaultRehypePlugins,
+    useIsCodeFenceIncomplete,
+    type Components,
+} from "./streaming-markdown.js";
 import { type FileUpload, MeshagentFileUpload, UploadStatus, fileToAsyncIterable } from "./file-attachment.js";
 import { filePreviewName, isImagePath } from "../file-preview/file-preview.js";
 import type { ChatFeedWidget, ToolCallStatus } from "./chat-feed-widget.js";
@@ -118,12 +122,12 @@ interface AgentThreadContextValue {
     timelineItems: readonly ChatThreadItem[];
     renderedItemsNewestFirst: readonly ChatThreadItem[];
     firstRenderedItemId?: string;
-    lastRenderedItemId?: string;
     previousItemById: ReadonlyMap<string, ChatThreadItem | null>;
     showThreadLoading: boolean;
     localParticipantName: string;
     status: InstanceType<typeof AgentThreadStatus> | null;
     statusText: string | null;
+    activeTurnId?: string | null;
     canInterruptActiveTurn: boolean;
     restorationError: string | null;
     retryRestoration: () => void;
@@ -194,13 +198,36 @@ function findAgentParticipant(room: RoomClient, agentName?: string): RemoteParti
     return null;
 }
 
-function timeAgo(date: Date): string {
-    const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-    if (seconds < 60) return "now";
-    const minutes = Math.floor(seconds / 60);
-    if (minutes < 60) return String(minutes) + "m";
-    const hours = Math.floor(minutes / 60);
-    return hours < 24 ? String(hours) + "h" : String(Math.floor(hours / 24)) + "d";
+const MessageClock = createContext(0);
+const relativeTime = new Intl.RelativeTimeFormat();
+const relativeTimeUnits = [
+    ["year", 365 * 86400],
+    ["month", 30 * 86400],
+    ["week", 7 * 86400],
+    ["day", 86400],
+    ["hour", 3600],
+    ["minute", 60],
+    ["second", 1],
+] as const;
+
+function MessageTimestamp({ date }: { date: Date }): ReactElement | null {
+    const now = useContext(MessageClock);
+    const timestamp = date.getTime();
+    if (!Number.isFinite(timestamp)) return null;
+
+    const seconds = (timestamp - now) / 1000;
+    const [unit, scale] = relativeTimeUnits.find(([, size]) => Math.abs(seconds) >= size) ?? ["second", 1];
+    const label = Math.abs(seconds) < 5 ? "just now" : relativeTime.format(Math.trunc(seconds / scale), unit);
+    return <time dateTime={date.toISOString()} title={date.toLocaleString()}>{label}</time>;
+}
+
+function ThreadMessageClock({ children }: { children: ReactNode }): ReactElement {
+    const [now, setNow] = useState(Date.now);
+    useEffect(() => {
+        const timer = window.setInterval(() => setNow(Date.now()), 5000);
+        return () => window.clearInterval(timer);
+    }, []);
+    return <MessageClock.Provider value={now}>{children}</MessageClock.Provider>;
 }
 
 function isShellTool(message: Pick<ChatThreadItem, "toolkit" | "tool" | "command">): boolean {
@@ -434,40 +461,55 @@ function attachmentImagePath(path: string): string | null {
     return isImagePath(normalized) ? normalized : null;
 }
 
-function MarkdownBlock({ text }: { text: string }): ReactElement {
+const markdownLinkSafety = { enabled: false };
+const markdownRehypePlugins = Object.entries(defaultRehypePlugins)
+    .filter(([name]) => name !== "raw")
+    .map(([, plugin]) => plugin);
+
+function MarkdownCode(props: ComponentProps<typeof defaultComponents.code>): ReactElement {
+    const Highlighter = useSyntaxHighlighter();
+    const incomplete = useIsCodeFenceIncomplete();
+    const language = props.className?.match(/(?:^|\s)language-([^\s]+)/)?.[1];
+    if (Highlighter == null || incomplete || !("data-block" in props) || !language || typeof props.children !== "string") {
+        return <defaultComponents.code {...props} />;
+    }
+
+    return <Highlighter code={props.children.replace(/\n$/, "")} language={language} variant="message" />;
+}
+
+const markdownComponents: Components = {
+    code: MarkdownCode,
+    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+};
+
+function MarkdownBlock({
+    text,
+    fromAgent,
+    streaming,
+}: {
+    text: string;
+    fromAgent: boolean;
+    streaming: boolean;
+}): ReactElement {
     return (
-        <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            rehypePlugins={[rehypeSanitize, rehypeHighlight]}
-            components={{
-                pre: ({ className, children, ...props }) => (
-                    <pre {...props} className={cn("overflow-x-auto rounded-md border bg-background/80 p-3", className)}>
-                        {children}
-                    </pre>
-                ),
-                p: ({ children, ...props }) => (
-                    <p {...props} className="mb-2 last:mb-0">
-                        {children}
-                    </p>
-                ),
-                ul: ({ children, ...props }) => (
-                    <ul {...props} className="mb-2 ml-6 list-disc last:mb-0">
-                        {children}
-                    </ul>
-                ),
-                ol: ({ children, ...props }) => (
-                    <ol {...props} className="mb-2 ml-6 list-decimal last:mb-0">
-                        {children}
-                    </ol>
-                ),
-            }}
+        <Streamdown
+            className="space-y-2 wrap-anywhere"
+            mode={fromAgent ? "streaming" : "static"}
+            isAnimating={streaming}
+            parseIncompleteMarkdown={streaming}
+            components={markdownComponents}
+            rehypePlugins={markdownRehypePlugins}
+            controls={false}
+            lineNumbers={false}
+            linkSafety={markdownLinkSafety}
+            skipHtml
         >
             {text}
-        </ReactMarkdown>
+        </Streamdown>
     );
 }
 
-function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactElement | null {
+function ChatBubble({ text, mine, streaming }: { text: string; mine: boolean; streaming: boolean }): ReactElement | null {
     if (text.trim() === "") {
         return null;
     }
@@ -475,13 +517,13 @@ function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactEleme
         <div
             data-chat-bubble={mine ? "user" : "assistant"}
             className={cn(
-                "chat-message__bubble chat-message__markdown w-fit max-w-[85%] rounded-md px-4 py-3 text-sm leading-6 shadow-xs sm:max-w-2xl",
+                "chat-message__bubble chat-message__markdown min-w-0 rounded-xl px-3 py-2 text-[0.9375rem] leading-6",
                 mine
-                    ? "chat-message__bubble--user bg-secondary/85 text-foreground"
-                    : "chat-message__bubble--assistant bg-muted/70 text-foreground",
+                    ? "chat-message__bubble--user w-fit max-w-[85%] bg-secondary text-foreground"
+                    : "chat-message__bubble--assistant w-full text-foreground",
             )}
         >
-            <MarkdownBlock text={text} />
+            <MarkdownBlock text={text} fromAgent={!mine} streaming={!mine && streaming} />
         </div>
     );
 }
@@ -489,9 +531,10 @@ function ChatBubble({ text, mine }: { text: string; mine: boolean }): ReactEleme
 export interface ReasoningTraceProps {
     text: string;
     className?: string;
+    streaming?: boolean;
 }
 
-export function ReasoningTrace({ text, className }: ReasoningTraceProps): ReactElement | null {
+export function ReasoningTrace({ text, className, streaming = false }: ReasoningTraceProps): ReactElement | null {
     if (text.trim() === "") {
         return null;
     }
@@ -499,11 +542,11 @@ export function ReasoningTrace({ text, className }: ReasoningTraceProps): ReactE
     return (
         <div
             className={cn(
-                "chat-message__reasoning chat-message__markdown mr-[50px] ml-1.5 px-4 py-1 text-sm leading-6 text-muted-foreground",
+                "chat-message__reasoning chat-message__markdown min-w-0 px-3 py-1 text-sm leading-5 text-muted-foreground",
                 className,
             )}
         >
-            <MarkdownBlock text={text} />
+            <MarkdownBlock text={text} fromAgent streaming={streaming} />
         </div>
     );
 }
@@ -921,6 +964,17 @@ function GeneratedImageView({ image }: { image: NonNullable<ChatThreadItem["imag
     );
 }
 
+function continuesMessageGroup(
+    message: ChatThreadItem,
+    previous: ChatThreadItem | null,
+    userDisplayName?: string,
+): boolean {
+    const hasUserLabel = message.role === "user" && userDisplayName != null;
+    return message.kind === "message" && previous?.kind === "message" &&
+        message.role === previous.role && (hasUserLabel || message.authorName === previous.authorName) &&
+        Math.abs(message.createdAt.getTime() - previous.createdAt.getTime()) < 5 * 60 * 1000;
+}
+
 function ThreadMessageView({
     room,
     message,
@@ -931,6 +985,7 @@ function ThreadMessageView({
     onSendMessage,
     forceHideHeader = false,
     userDisplayName,
+    streaming,
 }: {
     room?: RoomClient;
     message: ChatThreadItem;
@@ -941,13 +996,14 @@ function ThreadMessageView({
     onSendMessage?: (message: string) => void;
     forceHideHeader?: boolean;
     userDisplayName?: string;
+    streaming: boolean;
 }): ReactElement | null {
     if (message.kind === "error") {
         return <div className="px-6 py-1 text-center text-sm text-destructive">{message.text}</div>;
     }
 
     if (message.kind === "reasoning") {
-        return <ReasoningTrace text={message.text} />;
+        return <ReasoningTrace text={message.text} streaming={streaming} />;
     }
 
     if (message.kind === "event") {
@@ -1004,22 +1060,18 @@ function ThreadMessageView({
     const authorName = mine
         ? (userDisplayName ?? message.authorName ?? localParticipantName)
         : (message.authorName ?? displayParticipantName(agentName));
-    const previousAuthor =
-        previous?.role === "user"
-            ? (userDisplayName ?? previous.authorName ?? localParticipantName)
-            : (previous?.authorName ?? displayParticipantName(agentName));
-    const shouldShowHeader = !forceHideHeader && (previous?.kind !== "message" || previousAuthor !== authorName);
+    const shouldShowHeader = !forceHideHeader && !continuesMessageGroup(message, previous, userDisplayName);
 
     return (
         <div
-            className={cn("chat-message flex flex-col gap-2", mine ? "chat-message--user" : "chat-message--assistant")}
+            className={cn("chat-message flex flex-col", mine ? "chat-message--user" : "chat-message--assistant")}
         >
             {shouldShowHeader ? (
                 <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
-                    <div className={cn("max-w-[85%] px-1 sm:max-w-2xl", mine ? "text-right" : "text-left")}>
+                    <div className={cn("max-w-[85%] px-3", mine ? "text-right" : "text-left")}>
                         <div
                             className={cn(
-                                "flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground",
+                                "flex flex-wrap items-baseline gap-x-2 text-xs leading-5 text-muted-foreground",
                                 mine ? "justify-end" : "justify-start",
                             )}
                         >
@@ -1027,14 +1079,14 @@ function ThreadMessageView({
                                 <span
                                     data-chat-author={mine ? "user" : "assistant"}
                                     className={cn(
-                                        "chat-message__author font-semibold text-foreground",
+                                        "chat-message__author text-sm font-semibold text-foreground",
                                         mine ? "chat-message__author--user" : "chat-message__author--assistant",
                                     )}
                                 >
                                     {displayParticipantName(authorName)}
                                 </span>
                             ) : null}
-                            <span>{timeAgo(message.createdAt)}</span>
+                            <MessageTimestamp date={message.createdAt} />
                         </div>
                     </div>
                 </div>
@@ -1042,12 +1094,12 @@ function ThreadMessageView({
 
             {message.text.trim() !== "" ? (
                 <div className={cn("chat-message__content flex w-full", mine ? "justify-end" : "justify-start")}>
-                    <ChatBubble text={message.text} mine={mine} />
+                    <ChatBubble text={message.text} mine={mine} streaming={streaming} />
                 </div>
             ) : null}
 
             {message.attachments.length > 0 ? (
-                <div className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
+                <div className={cn("mt-1.5 flex w-full", mine ? "justify-end" : "justify-start")}>
                     <div
                         className={cn(
                             "chat-message__attachments flex max-w-[85%] flex-wrap gap-3 px-1 sm:max-w-2xl",
@@ -1696,7 +1748,6 @@ export function AgentThreadProvider({
     const canInterruptActiveTurn = interruptibleTurnId != null && (agentParticipant != null || chatClient != null);
     const renderedItemsNewestFirst = useMemo(() => [...renderedItems].reverse(), [renderedItems]);
     const firstRenderedItemId = renderedItems[0]?.id;
-    const lastRenderedItemId = renderedItems[renderedItems.length - 1]?.id;
     const previousItemById = useMemo(() => {
         const previousById = new Map<string, ChatThreadItem | null>();
         renderedItems.forEach((item, index) => {
@@ -1838,12 +1889,12 @@ export function AgentThreadProvider({
                 timelineItems,
                 renderedItemsNewestFirst,
                 firstRenderedItemId,
-                lastRenderedItemId,
                 previousItemById,
                 showThreadLoading,
                 localParticipantName,
                 status,
                 statusText,
+                activeTurnId: interruptibleTurnId,
                 canInterruptActiveTurn,
                 restorationError,
                 retryRestoration,
@@ -1894,10 +1945,67 @@ export function useAgentThreadStatus() {
     return { canInterrupt: canInterruptActiveTurn, interrupt: cancelTurn };
 }
 
+function AgentProcessingSlot({
+    statusText,
+    status,
+    onCancel,
+}: {
+    statusText: string | null;
+    status: AgentThreadStatus | null;
+    onCancel?: () => void;
+}): ReactElement {
+    const active = statusText != null;
+    const [visible, setVisible] = useState(false);
+    const [lastStatus, setLastStatus] = useState<{ text: string; details: AgentThreadStatus | null } | null>(null);
+
+    useEffect(() => {
+        if (statusText != null) setLastStatus({ text: statusText, details: status });
+    }, [statusText, status]);
+
+    useEffect(() => {
+        if (active) {
+            const frame = window.requestAnimationFrame(() => setVisible(true));
+            return () => window.cancelAnimationFrame(frame);
+        }
+
+        const collapse = window.setTimeout(() => setVisible(false), 500);
+        const clear = window.setTimeout(() => setLastStatus(null), 1500);
+        return () => {
+            window.clearTimeout(collapse);
+            window.clearTimeout(clear);
+        };
+    }, [active]);
+
+    const text = statusText ?? lastStatus?.text;
+    const details = active ? status : lastStatus?.details;
+    const startedAt = useMemo(() => dateFromString(details?.startedAt), [details?.startedAt]);
+    const canCancel = active && onCancel != null && !/^cancell?ing\b/i.test(text ?? "");
+    return (
+        <div className="chat-processing-slot mx-auto w-full max-w-[912px] shrink-0" data-visible={visible}>
+            <div className="min-h-0 overflow-hidden px-6" inert={!visible || !active}>
+                {text ? (
+                    <ChatTypingIndicator
+                        typing={false}
+                        thinking={false}
+                        statusText={text}
+                        startedAt={startedAt}
+                        totalBytes={details?.totalBytes}
+                        linesAdded={details?.linesAdded}
+                        linesRemoved={details?.linesRemoved}
+                        onCancel={onCancel}
+                        showCancelButton={details?.mode != null}
+                        cancelEnabled={canCancel}
+                    />
+                ) : null}
+            </div>
+        </div>
+    );
+}
+
 export interface AgentThreadFeedProps {
     /** Presentation-only label for user messages; does not change participant identity. */
     userDisplayName?: string;
-    /** Show the built-in progress overlay and reserve its bottom spacing. Defaults to true. */
+    /** Show the built-in progress row and animate its reserved space. Defaults to true. */
     showStatusIndicator?: boolean;
     /** Renders application-owned content after a visible feed item without sending it to the agent. */
     renderAfterItem?: (item: ChatThreadItem) => ReactNode;
@@ -1919,12 +2027,12 @@ export function AgentThreadFeed({
         chatFeedWidgetsByName,
         renderedItemsNewestFirst,
         firstRenderedItemId,
-        lastRenderedItemId,
         previousItemById,
         showThreadLoading,
         localParticipantName,
         status,
         statusText,
+        activeTurnId,
         canInterruptActiveTurn,
         restorationError,
         retryRestoration,
@@ -1952,59 +2060,50 @@ export function AgentThreadFeed({
                         </div>
                     )
                 ) : (
-                    <ChatScroller
-                        bottomThresholdPx={24}
-                        className="flex-1 overflow-x-hidden"
-                        currentUserId="user"
-                        getMessageAuthorId={(item) => item.role}
-                        messages={renderedItemsNewestFirst}
-                        renderMessage={(item) => {
-                            return (
-                                <div
-                                    className={cn(
-                                        "chat-scroll__message-content mx-auto w-full max-w-[912px] px-1 py-3",
-                                        item.id === firstRenderedItemId ? "pt-6" : null,
-                                        item.id === lastRenderedItemId
-                                            ? showStatusIndicator && statusText
-                                                ? "pb-24"
-                                                : "pb-6"
-                                            : null,
-                                    )}
-                                >
-                                    {item.id === firstRenderedItemId ? unanchoredContent : null}
-                                    <ThreadMessageView
-                                        room={room}
-                                        message={item}
-                                        userDisplayName={userDisplayName}
-                                        previous={previousItemById.get(item.id) ?? null}
-                                        localParticipantName={localParticipantName}
-                                        agentName={agentName}
-                                        chatFeedWidgetsByName={chatFeedWidgetsByName}
-                                        onSendMessage={handleWidgetMessage}
-                                    />
-                                    {renderAfterItem?.(item)}
-                                </div>
-                            );
-                        }}
-                    />
+                    <ThreadMessageClock>
+                        <ChatScroller
+                            bottomThresholdPx={24}
+                            className="flex-1 overflow-x-hidden"
+                            currentUserId="user"
+                            getMessageAuthorId={(item) => item.role}
+                            messages={renderedItemsNewestFirst}
+                            renderMessage={(item) => {
+                                const previous = previousItemById.get(item.id) ?? null;
+                                const startsMessageGroup = item.kind === "message" && previous?.kind === "message" &&
+                                    !continuesMessageGroup(item, previous, userDisplayName);
+                                return (
+                                    <div
+                                        className={cn(
+                                            "chat-scroll__message-content mx-auto w-full max-w-[912px] px-1",
+                                            item.id === firstRenderedItemId ? "pt-3" : startsMessageGroup ? "pt-1.5" : "pt-0.5",
+                                        )}
+                                    >
+                                        {item.id === firstRenderedItemId ? unanchoredContent : null}
+                                        <ThreadMessageView
+                                            room={room}
+                                            message={item}
+                                            userDisplayName={userDisplayName}
+                                            previous={previous}
+                                            localParticipantName={localParticipantName}
+                                            agentName={agentName}
+                                            chatFeedWidgetsByName={chatFeedWidgetsByName}
+                                            onSendMessage={handleWidgetMessage}
+                                            streaming={activeTurnId != null && item.turnId === activeTurnId}
+                                        />
+                                        {renderAfterItem?.(item)}
+                                    </div>
+                                );
+                            }}
+                        />
+                    </ThreadMessageClock>
                 )}
 
-                {showStatusIndicator && statusText ? (
-                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex justify-center px-4 pb-4">
-                        <div className="pointer-events-auto w-full max-w-[912px]">
-                            <ChatTypingIndicator
-                                typing={false}
-                                thinking={false}
-                                statusText={statusText}
-                                startedAt={dateFromString(status?.startedAt)}
-                                linesAdded={status?.linesAdded}
-                                linesRemoved={status?.linesRemoved}
-                                onCancel={canInterruptActiveTurn ? cancelTurn : undefined}
-                                showCancelButton={status?.mode != null}
-                                cancelEnabled
-                            />
-                        </div>
-                    </div>
+                {showStatusIndicator ? (
+                    <AgentProcessingSlot
+                        statusText={statusText ?? (activeTurnId != null ? "Thinking" : null)}
+                        status={status}
+                        onCancel={canInterruptActiveTurn ? cancelTurn : undefined}
+                    />
                 ) : null}
             </div>
 

@@ -83,6 +83,8 @@ const offset = (id: string) =>
 const delay = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 const settle = () => act(() => delay(180));
+const distanceFromBottom = () => scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop;
+const waitForBottom = () => vi.waitFor(() => expect(distanceFromBottom()).toBeLessThanOrEqual(1));
 
 function anchor() {
   const rect = scroller().getBoundingClientRect();
@@ -226,14 +228,11 @@ describe("chat scrolling with real widget layout", () => {
 
   it("preserves bottom following when shrinking content clamps the browser's scroll position", async () => {
     await resize("99", 1600);
-    await settle();
+    await waitForBottom();
     await resize("99", 60);
     await settle();
     await resize("99", 1200);
-    await settle();
-    expect(
-      scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop,
-    ).toBeLessThanOrEqual(1);
+    await waitForBottom();
   });
 
   it("bottom-aligns a short conversation and follows it as it becomes taller", async () => {
@@ -252,24 +251,29 @@ describe("chat scrolling with real widget layout", () => {
         last.getBoundingClientRect().bottom,
     ).toBeLessThan(10);
     await resize("short-1", 1200);
-    await settle();
-    expect(
-      scroller().scrollHeight - scroller().clientHeight - scroller().scrollTop,
-    ).toBeLessThanOrEqual(1);
+    await waitForBottom();
   });
 
   it("keeps following the bottom when the last widget grows and shrinks", async () => {
     for (const height of [1200, 60]) {
       await resize("99", height);
-      await settle();
-      expect(
-        Math.abs(
-          scroller().scrollHeight -
-            scroller().clientHeight -
-            scroller().scrollTop,
-        ),
-      ).toBeLessThanOrEqual(1);
+      await waitForBottom();
     }
+  });
+
+  it("follows a growing reply over multiple frames", async () => {
+    const startingTop = scroller().scrollTop;
+    await resize("99", 1200);
+    await waitForBottom();
+    const finalTop = scroller().scrollTop;
+    expect(writes.some((top) => top > startingTop && top < finalTop)).toBe(true);
+  });
+
+  it("follows growing content instantly with reduced motion", async () => {
+    vi.spyOn(window, "matchMedia").mockImplementation(() => ({ matches: false }) as MediaQueryList);
+    await resize("99", 1200);
+    await waitForBottom();
+    expect(writes).toEqual([scroller().scrollTop]);
   });
 
   it("lets manual scrolling away from the bottom override a pending resize", async () => {

@@ -32,6 +32,12 @@
             "import": "./dist/esm/chat/index.js",
             "require": "./dist/cjs/chat/index.js",
             "default": "./dist/esm/chat/index.js"
+        },
+        "./syntax-highlighting": {
+            "types": "./dist/esm/syntax-highlighting/index.d.ts",
+            "import": "./dist/esm/syntax-highlighting/index.js",
+            "require": "./dist/cjs/syntax-highlighting/index.js",
+            "default": "./dist/esm/syntax-highlighting/index.js"
         }
     },
     "files": [
@@ -66,17 +72,14 @@
         "react": "^19.1.8",
         "react-dom": "^19.1.8",
         "react-hook-form": "^7.61.1",
-        "react-markdown": "^10.1.0",
         "react-pdf": "^10.4.1",
         "react-syntax-highlighter": "^16.1.1",
         "react-virtuoso": "^4.18.7",
-        "rehype-highlight": "^7.0.2",
-        "rehype-sanitize": "^6.0.0",
-        "remark-gfm": "^4.0.1",
         "sonner": "^2.0.6",
         "tailwind-merge": "^3.3.1",
         "uuid": "^14.0.0",
-        "yjs": "^13.6.28"
+        "yjs": "^13.6.28",
+        "streamdown": "^2.8.1"
     },
     "devDependencies": {
         "@eslint/js": "^9.29.0",

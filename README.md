@@ -131,6 +131,26 @@ Keep all connected components beneath the same provider. By default, `AgentThrea
 
 `useAgentThreadFeedState()` exposes `{ items }` in chronological order using the same visible, grouped items as `AgentThreadFeed`. Call it beneath `AgentThreadProvider` to anchor application-owned content to the current feed. `AgentThreadFeed.renderAfterItem(item)` renders content after an item; `renderUnanchored()` renders content before the oldest item, or replaces the empty state when it returns content. Both render inside the feed's scroll area without sending messages to the agent.
 
+### Syntax highlighting
+
+Chat code blocks and source previews display plain code by default. To opt into
+Prism, import the highlighter explicitly and wrap the part of your app that
+should use it.
+
+```tsx
+import {
+    PrismSyntaxHighlighter,
+    SyntaxHighlightingProvider,
+} from "@meshagent/meshagent-tailwind/syntax-highlighting";
+
+<SyntaxHighlightingProvider highlighter={PrismSyntaxHighlighter}>
+    <Chat />
+</SyntaxHighlightingProvider>;
+```
+
+You can also pass your own React component as the highlighter. It receives
+`code`, `language`, and a `variant` of `"message"` or `"file"`.
+
 ## Meetings
 
 The meeting components use a connected `RoomClient` to request LiveKit credentials before joining a meeting. Wrap `MeetingView` in `MeetingScope` and pass the same room client used by the rest of your app:

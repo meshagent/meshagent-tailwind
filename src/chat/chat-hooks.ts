@@ -449,11 +449,16 @@ export function formatThreadStatusText(
     startedAt?: Date | null,
     linesAdded?: number | null,
     linesRemoved?: number | null,
+    totalBytes?: number | null,
 ): string {
     if (linesAdded != null || linesRemoved != null) {
         const added = linesAdded != null ? "+" + formatGroupedStatusDigits(linesAdded) : null;
         const removed = linesRemoved != null ? "-" + formatGroupedStatusDigits(linesRemoved) : null;
         return [text, added, removed].filter((part): part is string => part != null).join(" ");
+    }
+
+    if (totalBytes != null && totalBytes > 100) {
+        return text + " " + formatGroupedStatusDigits(totalBytes) + " bytes";
     }
 
     if (!(startedAt instanceof Date) || Number.isNaN(startedAt.getTime())) {

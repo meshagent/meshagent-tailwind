@@ -19,6 +19,8 @@ import {
 const RESIZE_QUIET_MS = 100;
 const RESIZE_MAX_WAIT_MS = 300;
 const SCROLL_EPSILON = 1;
+const FOLLOW_MAX_SPEED = 4;
+const FOLLOW_EASING_MS = 24;
 
 type ScrollAnchor = {
   messageId: string;
@@ -65,6 +67,8 @@ type RuntimeState = {
   quietTimer: number | undefined;
   maxTimer: number | undefined;
   frameId: number | undefined;
+  followFrameId: number | undefined;
+  hasRestored: boolean;
   pages: Map<number, MeasuredPage>;
   pending: Map<number, MeasuredPage>;
   newPages: boolean;
@@ -159,6 +163,13 @@ function cancelResizeTimers(runtime: RuntimeState) {
   window.clearTimeout(runtime.maxTimer);
   runtime.quietTimer = undefined;
   runtime.maxTimer = undefined;
+}
+
+function cancelBottomFollow(runtime: RuntimeState) {
+  if (runtime.followFrameId !== undefined) {
+    window.cancelAnimationFrame(runtime.followFrameId);
+    runtime.followFrameId = undefined;
+  }
 }
 
 function captureAnchors(element: HTMLDivElement, runtime: RuntimeState) {
@@ -261,6 +272,8 @@ export function useChatVirtualizer<TMessage>({
     quietTimer: undefined,
     maxTimer: undefined,
     frameId: undefined,
+    followFrameId: undefined,
+    hasRestored: false,
     pages: new Map(),
     pending: new Map(),
     newPages: false,
@@ -320,6 +333,70 @@ export function useChatVirtualizer<TMessage>({
     return true;
   }, []);
 
+  const updateVisibleRange = useCallback(() => {
+    const element = scrollRef.current;
+    const runtime = runtimeRef.current;
+    const geometry = geometryRef.current;
+
+    if (!element || runtime.pending.size > 0 || runtime.followFrameId !== undefined) {
+      return;
+    }
+
+    const range = clampVisibleRange(
+      getVisiblePageRange({
+        prefixHeights: geometry.prefixHeights,
+        scrollTop: element.scrollTop,
+        viewportHeight: element.clientHeight,
+        overscanPages: geometry.overscanPages,
+      }),
+      geometry.pageCount,
+    );
+
+    if (!areRangesEqual(range, geometry.visibleRange)) {
+      runtime.needsRestore = true;
+      dispatch({ type: "setVisibleRange", range });
+    }
+  }, []);
+
+  const followBottom = useCallback(() => {
+    const element = scrollRef.current;
+    const runtime = runtimeRef.current;
+
+    if (!element || !runtime.hasRestored || !runtime.isAtBottom ||
+        !window.matchMedia?.("(prefers-reduced-motion: no-preference)").matches) {
+      return false;
+    }
+    if (runtime.followFrameId !== undefined) return true;
+    if (element.scrollHeight - element.clientHeight - element.scrollTop <= SCROLL_EPSILON) {
+      return false;
+    }
+
+    let previousTime = window.performance.now();
+    const advance = (now: number) => {
+      runtime.followFrameId = undefined;
+      if (!runtime.active || !runtime.isAtBottom) return;
+
+      const bottom = Math.max(0, element.scrollHeight - element.clientHeight);
+      const remaining = bottom - element.scrollTop;
+      if (remaining <= SCROLL_EPSILON) {
+        writeScrollTop(element, runtime, bottom);
+        captureAnchors(element, runtime);
+        updateVisibleRange();
+        return;
+      }
+
+      const elapsed = Math.max(1, Math.min(32, now - previousTime));
+      previousTime = now;
+      const easedStep = remaining * (1 - Math.exp(-elapsed / FOLLOW_EASING_MS));
+      const step = Math.max(2, Math.min(elapsed * FOLLOW_MAX_SPEED, easedStep));
+      writeScrollTop(element, runtime, element.scrollTop + step);
+      runtime.followFrameId = window.requestAnimationFrame(advance);
+    };
+
+    runtime.followFrameId = window.requestAnimationFrame(advance);
+    return true;
+  }, [updateVisibleRange]);
+
   const registerPage = useCallback(
     (index: number, element: HTMLDivElement) => {
       const runtime = runtimeRef.current;
@@ -349,6 +426,7 @@ export function useChatVirtualizer<TMessage>({
 
         page.height = height;
         runtime.pending.set(index, page);
+        followBottom();
         window.clearTimeout(runtime.quietTimer);
         runtime.quietTimer = window.setTimeout(
           flushMeasurements,
@@ -379,37 +457,14 @@ export function useChatVirtualizer<TMessage>({
         }
       };
     },
-    [flushMeasurements],
+    [flushMeasurements, followBottom],
   );
 
-  const updateVisibleRange = useCallback(() => {
-    const element = scrollRef.current;
-    const runtime = runtimeRef.current;
-    const geometry = geometryRef.current;
-
-    if (!element || runtime.pending.size > 0) {
-      return;
-    }
-
-    const range = clampVisibleRange(
-      getVisiblePageRange({
-        prefixHeights: geometry.prefixHeights,
-        scrollTop: element.scrollTop,
-        viewportHeight: element.clientHeight,
-        overscanPages: geometry.overscanPages,
-      }),
-      geometry.pageCount,
-    );
-
-    if (!areRangesEqual(range, geometry.visibleRange)) {
-      runtime.needsRestore = true;
-      dispatch({ type: "setVisibleRange", range });
-    }
-  }, []);
-
   const handleScrollIntent = useCallback(() => {
-    runtimeRef.current.userScrollIntent = true;
-    runtimeRef.current.expectedScrollTop = undefined;
+    const runtime = runtimeRef.current;
+    cancelBottomFollow(runtime);
+    runtime.userScrollIntent = true;
+    runtime.expectedScrollTop = undefined;
   }, []);
 
   const handleScroll = useCallback(() => {
@@ -431,7 +486,8 @@ export function useChatVirtualizer<TMessage>({
 
     if (
       !runtime.userScrollIntent &&
-      ((expected !== undefined &&
+      (runtime.followFrameId !== undefined ||
+        (expected !== undefined &&
         Math.abs(expected - element.scrollTop) <= SCROLL_EPSILON) ||
         layoutClamped)
     ) {
@@ -483,6 +539,7 @@ export function useChatVirtualizer<TMessage>({
     runtime.pageSize = pageSize;
 
     if (replaced) {
+      cancelBottomFollow(runtime);
       cancelResizeTimers(runtime);
       window.cancelAnimationFrame(runtime.frameId ?? 0);
       runtime.frameId = undefined;
@@ -492,6 +549,7 @@ export function useChatVirtualizer<TMessage>({
       runtime.isAtBottom = true;
       runtime.userScrollIntent = false;
       runtime.needsRestore = true;
+      runtime.hasRestored = false;
       runtime.newPages = true;
 
       for (const [index, page] of runtime.pages) {
@@ -535,23 +593,34 @@ export function useChatVirtualizer<TMessage>({
 
     if (element && runtime.needsRestore && runtime.pending.size === 0) {
       runtime.needsRestore = false;
-      restoreAnchors(element, runtime);
-      updateVisibleRange();
+      if (!followBottom()) {
+        restoreAnchors(element, runtime);
+        updateVisibleRange();
+      }
+      runtime.hasRestored = true;
     }
   });
 
-  useLayoutEffect(
-    () => () => {
-      const runtime = runtimeRef.current;
-
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    const runtime = runtimeRef.current;
+    const observer = new ResizeObserver(() => {
+      if (element && runtime.hasRestored && !followBottom()) {
+        if (runtime.isAtBottom) restoreAnchors(element, runtime);
+        updateVisibleRange();
+      }
+    });
+    if (element) observer.observe(element);
+    return () => {
+      observer.disconnect();
       runtime.active = false;
+      cancelBottomFollow(runtime);
       cancelResizeTimers(runtime);
       window.cancelAnimationFrame(runtime.frameId ?? 0);
       runtime.frameId = undefined;
       runtime.pending.clear();
-    },
-    [],
-  );
+    };
+  }, [followBottom, updateVisibleRange]);
 
   return {
     scrollRef,

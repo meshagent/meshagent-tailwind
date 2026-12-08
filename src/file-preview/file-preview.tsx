@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactElement, ReactNode } from "react";
 import { RoomClient } from "@meshagent/meshagent";
 import { Download, FileText } from "lucide-react";
-import { Prism as SyntaxHighlighter } from "react-syntax-highlighter";
-import { oneLight } from "react-syntax-highlighter/dist/esm/styles/prism/index.js";
 
 import {
     Dialog,
@@ -18,6 +16,7 @@ import { Button } from "../components/ui/button.js";
 import { Spinner } from "../components/ui/spinner.js";
 import { cn } from "../lib/utils.js";
 import { AgentThread } from "../chat/agent-thread.js";
+import { useSyntaxHighlighter } from "../syntax-highlighting/context.js";
 
 type ReactPdfModule = typeof import("react-pdf");
 
@@ -538,6 +537,7 @@ export function PdfPreview({ room, path }: { room: RoomClient; path: string }): 
 export function SourcePreview({ room, path }: { room: RoomClient; path: string }): ReactElement {
     const { text, error } = useSourceText(room, path);
     const language = useMemo(() => sourceLanguage(path), [path]);
+    const Highlighter = useSyntaxHighlighter();
 
     if (error != null) {
         return <ErrorPreview message={`Unable to load source preview: ${String(error)}`} />;
@@ -548,31 +548,17 @@ export function SourcePreview({ room, path }: { room: RoomClient; path: string }
 
     return (
         <div className="h-full overflow-auto bg-[#fafafa] text-sm">
-            <SyntaxHighlighter
-                language={language}
-                style={oneLight}
-                showLineNumbers
-                wrapLongLines
-                customStyle={{
-                    margin: 0,
-                    minHeight: "100%",
-                    background: "transparent",
-                    padding: "1rem",
-                }}
-                codeTagProps={{
-                    style: {
-                        fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
-                    },
-                }}
-                lineNumberStyle={{
-                    minWidth: "2.75em",
-                    paddingRight: "1em",
-                    color: "var(--muted-foreground)",
-                    textAlign: "right",
-                    userSelect: "none",
-                }}>
-                {text}
-            </SyntaxHighlighter>
+            {Highlighter ? (
+                <Highlighter code={text} language={language} variant="file" />
+            ) : (
+                <ol className="m-0 list-decimal py-4 pr-4 pl-14 font-mono marker:text-muted-foreground">
+                    {text.split(/\r?\n/).map((line, index) => (
+                        <li className="min-h-[1lh] pl-2 wrap-anywhere whitespace-pre-wrap" key={index}>
+                            <code>{line}</code>
+                        </li>
+                    ))}
+                </ol>
+            )}
         </div>
     );
 }

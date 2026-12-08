@@ -13,6 +13,7 @@ export interface ChatTypingIndicatorProps {
     thinking?: boolean;
     statusText?: string | null;
     startedAt?: Date | null;
+    totalBytes?: number | null;
     linesAdded?: number | null;
     linesRemoved?: number | null;
     onCancel?: () => void;
@@ -25,12 +26,14 @@ function useStatusLabel(
     startedAt?: Date | null,
     linesAdded?: number | null,
     linesRemoved?: number | null,
+    totalBytes?: number | null,
 ): string | null {
     const normalizedText = text?.trim() ?? "";
     const [tick, setTick] = React.useState(0);
 
     React.useEffect(() => {
-        if (normalizedText === "" || !(startedAt instanceof Date) || Number.isNaN(startedAt.getTime())) {
+        if (normalizedText === "" || !(startedAt instanceof Date) || Number.isNaN(startedAt.getTime()) ||
+            linesAdded != null || linesRemoved != null || (totalBytes ?? 0) > 100) {
             return;
         }
 
@@ -41,7 +44,7 @@ function useStatusLabel(
         return () => {
             window.clearInterval(timer);
         };
-    }, [normalizedText, startedAt, linesAdded, linesRemoved]);
+    }, [normalizedText, startedAt, linesAdded, linesRemoved, totalBytes]);
 
     if (normalizedText === "") {
         return null;
@@ -49,7 +52,7 @@ function useStatusLabel(
 
     void tick;
 
-    return formatThreadStatusText(normalizedText, startedAt, linesAdded, linesRemoved);
+    return formatThreadStatusText(normalizedText, startedAt, linesAdded, linesRemoved, totalBytes);
 }
 
 export interface ChatThreadStatusIndicatorProps {
@@ -90,21 +93,19 @@ export function ChatThreadStatusIndicator({
 
 function ProcessingStatusRow({
     text,
+    announcement,
     onCancel,
     showCancelButton = false,
     cancelEnabled = true,
 }: {
     text: string;
+    announcement: string;
     onCancel?: () => void;
     showCancelButton?: boolean;
     cancelEnabled?: boolean;
-    statusText?: string | null;
-    startedAt?: Date | null;
-    linesAdded?: number | null;
-    linesRemoved?: number | null;
 }): React.ReactElement {
     return (
-        <div className="flex items-center gap-3 rounded-full border border-border/70 bg-background/90 px-3 py-2 shadow-sm backdrop-blur">
+        <div className="chat-processing-row flex h-6 min-w-0 items-center gap-2.5">
             {showCancelButton ? (
                 <button
                     type="button"
@@ -115,16 +116,23 @@ function ProcessingStatusRow({
                         "relative inline-flex h-6 w-6 items-center justify-center rounded-full transition-opacity",
                         cancelEnabled ? "cursor-pointer" : "cursor-default opacity-55",
                     )}>
-                    <LoaderCircle className="absolute h-6 w-6 animate-spin text-muted-foreground" />
+                    <LoaderCircle aria-hidden="true" className="chat-processing-spinner absolute size-6" />
                     <span className="relative inline-flex h-4 w-4 items-center justify-center rounded-full bg-foreground text-background">
-                        <X className="h-3 w-3" />
+                        <X aria-hidden="true" className="size-3" />
                     </span>
                 </button>
             ) : (
-                <ChatThreadStatusIndicator statusText={text} reserveSpace />
+                <LoaderCircle aria-hidden="true" className="chat-processing-spinner size-[13px] shrink-0" />
             )}
 
-            <span className="text-sm text-muted-foreground">{text}</span>
+            <span className={text === announcement ? "truncate text-[0.8125rem] text-muted-foreground" : "sr-only"} role="status">
+                {announcement}
+            </span>
+            {text === announcement ? null : (
+                <span aria-hidden="true" title={text} className="truncate text-[0.8125rem] text-muted-foreground tabular-nums">
+                    {text}
+                </span>
+            )}
         </div>
     );
 }
@@ -136,6 +144,7 @@ export function ChatTypingIndicator({
     thinking,
     statusText,
     startedAt,
+    totalBytes,
     linesAdded,
     linesRemoved,
     onCancel,
@@ -145,17 +154,20 @@ export function ChatTypingIndicator({
     const roomIndicators = useRoomIndicators({ room, path });
     const resolvedTyping = typing ?? roomIndicators.typing;
     const resolvedThinking = thinking ?? roomIndicators.thinking;
+    const status = statusText?.trim() || (resolvedThinking ? "Thinking" : null);
     const resolvedStatusText = useStatusLabel(
-        statusText?.trim() ? statusText : (resolvedThinking ? "Thinking" : null),
+        status,
         startedAt,
         linesAdded,
         linesRemoved,
+        totalBytes,
     );
 
-    if (resolvedStatusText) {
+    if (status && resolvedStatusText) {
         return (
             <ProcessingStatusRow
                 text={resolvedStatusText}
+                announcement={status}
                 onCancel={onCancel}
                 showCancelButton={showCancelButton}
                 cancelEnabled={cancelEnabled}
