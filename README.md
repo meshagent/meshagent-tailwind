@@ -40,6 +40,12 @@ Follow our [Getting Started Documentation](https://docs.meshagent.com/introducti
 
 ## Threaded Chat
 
+Import chat components from `@meshagent/meshagent-tailwind/chat` to keep meeting
+and LiveKit dependencies out of chat bundles. This entry point supports ESM,
+CommonJS, and TypeScript and exports the same chat components and provider
+contexts as the package root. Continue loading styles from
+`@meshagent/meshagent-tailwind/dist/index.css`.
+
 For new chat integrations, compose the thread list and thread view directly. Use a shared room client and chat client, then keep the selected thread path in your app state:
 
 ```tsx
@@ -48,7 +54,7 @@ import {
 	ChatThreadDisplayMode,
 	ThreadListView,
 	ThreadView,
-} from "@meshagent/meshagent-tailwind";
+} from "@meshagent/meshagent-tailwind/chat";
 import type { RoomClient } from "@meshagent/meshagent";
 import type { BaseChatClient } from "@meshagent/meshagent-agents";
 
@@ -93,7 +99,7 @@ import {
 	AgentThreadInput,
 	AgentThreadProvider,
 	AgentThreadSubmitButton,
-} from "@meshagent/meshagent-tailwind";
+} from "@meshagent/meshagent-tailwind/chat";
 import { MoveRight } from "lucide-react";
 
 export function SeparatedAgentThread({ roomClient, chatClient, threadPath }) {
